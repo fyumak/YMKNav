@@ -45,7 +45,10 @@ form.search{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:cent
 .field label{position:absolute;left:10px;top:50%;transform:translateY(-50%);font:600 11px var(--display);letter-spacing:.08em;color:var(--muted);text-transform:uppercase;pointer-events:none}
 .field input{width:100%;padding:10px 34px 10px 76px;border:1px solid var(--line);border-radius:8px;background:var(--field);color:var(--fg);font:14px var(--body)}
 .field input:focus,.icon-btn:focus-visible,button:focus-visible,.card:focus-visible{outline:2px solid var(--fast);outline-offset:1px}
-.field .gps{position:absolute;right:6px;top:50%;transform:translateY(-50%);background:none;border:0;color:var(--fast);cursor:pointer;font-size:16px;padding:4px}
+.field .gps{position:absolute;right:5px;top:50%;transform:translateY(-50%);display:flex;align-items:center;gap:4px;background:var(--panel);border:1px solid var(--line);border-radius:6px;color:var(--fast);cursor:pointer;font:600 12px var(--body);padding:5px 8px}
+.field .gps svg{width:14px;height:14px}
+.field .gps.busy{opacity:.6;cursor:wait}
+.field input#from{padding-right:104px}
 .sugg{position:absolute;z-index:1000;left:0;right:0;top:100%;background:var(--panel);border:1px solid var(--line);border-radius:8px;margin-top:4px;box-shadow:0 8px 24px rgba(0,0,0,.15);overflow:hidden}
 .sugg button{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:8px 10px;color:var(--fg);cursor:pointer;font:13px var(--body)}
 .sugg button:hover,.sugg button.on{background:var(--field)}
@@ -121,7 +124,7 @@ dialog .row button.primary{background:var(--sign);border-color:var(--sign);color
 
     <form class="search" id="searchForm" autocomplete="off">
       <div class="fields">
-        <div class="field"><label for="from">Nereden</label><input id="from" placeholder="Adres, ilçe veya yer adı"><button class="gps" type="button" id="gps" title="Konumumu kullan" aria-label="Konumumu kullan">◎</button><div class="sugg" hidden></div></div>
+        <div class="field"><label for="from">Nereden</label><input id="from" placeholder="Adres, ilçe veya yer adı"><button class="gps" type="button" id="gps" title="Bulunduğum yeri başlangıç yap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5" fill="currentColor"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4"/></svg>Konumum</button><div class="sugg" hidden></div></div>
         <div class="field"><label for="to">Nereye</label><input id="to" placeholder="Adres, ilçe veya yer adı"><div class="sugg" hidden></div></div>
       </div>
       <button class="swap" type="button" id="swap" title="Yer değiştir" aria-label="Başlangıç ve varışı değiştir">⇅</button>
@@ -233,12 +236,34 @@ async function geocode(q,signal){
 }
 setupField("from"); setupField("to");
 $("swap").addEventListener("click",()=>{ [places.from,places.to]=[places.to,places.from]; const a=$("from").value; $("from").value=$("to").value; $("to").value=a; });
-$("gps").addEventListener("click",()=>{
-  if(!navigator.geolocation){status("Bu tarayıcı konum vermiyor.",true);return;}
-  status("Konum alınıyor…");
-  navigator.geolocation.getCurrentPosition(p=>{ places.from={lat:p.coords.latitude,lon:p.coords.longitude,name:"Konumum",detail:""}; $("from").value="Konumum"; status(""); },
-    e=>status("Konum alınamadı: tarayıcıda konum iznini açın.",true),{enableHighAccuracy:true,timeout:10000});
-});
+function locate(auto){
+  return new Promise(res=>{
+    if(!navigator.geolocation){ if(!auto) status("Bu tarayıcı konum servislerini desteklemiyor.",true); return res(false); }
+    if(!window.isSecureContext && location.protocol!=="file:"){ if(!auto) status("Konum servisleri yalnızca https:// adreslerinde çalışır.",true); return res(false); }
+    const btn=$("gps"); btn.classList.add("busy"); if(!auto) status("Konumunuz alınıyor…");
+    navigator.geolocation.getCurrentPosition(async p=>{
+      const lat=p.coords.latitude, lon=p.coords.longitude;
+      places.from={lat,lon,name:"Konumum",detail:""}; $("from").value="Konumum";
+      btn.classList.remove("busy");
+      const acc=p.coords.accuracy>500? ` (doğruluk yaklaşık ${nf0.format(p.coords.accuracy)} m)` : "";
+      status("Başlangıç olarak konumunuz kullanılıyor"+acc+".");
+      if(posMarker) posMarker.setLatLng([lat,lon]); else posMarker=L.circleMarker([lat,lon],{radius:8,color:"#fff",weight:3,fillColor:css("--fast"),fillOpacity:1}).bindTooltip("Konumunuz").addTo(map);
+      if(!state.routes.length) map.setView([lat,lon],13);
+      res(true);
+      try{ const n=await reverseGeocode(lat,lon); if(n && places.from && places.from.name==="Konumum" && places.from.lat===lat){ places.from.detail=n; $("from").value="Konumum · "+n; } }catch(e){}
+    },e=>{
+      btn.classList.remove("busy");
+      if(!auto) status(e.code===1? "Konum izni verilmedi. Tarayıcının adres çubuğundaki kilit simgesinden bu site için konum iznini açın." : "Konum alınamadı. GPS'in açık olduğundan emin olup tekrar deneyin.",true);
+      res(false);
+    },{enableHighAccuracy:true,timeout:12000,maximumAge:60000});
+  });
+}
+async function reverseGeocode(lat,lon){
+  const r=await fetch(`https://photon.komoot.io/reverse?lat=${lat}&lon=${lon}&limit=1`); if(!r.ok) return "";
+  const p=(await r.json()).features?.[0]?.properties; if(!p) return "";
+  return [p.street?(p.street+(p.housenumber?" "+p.housenumber:"")):p.name, p.district||p.locality, p.city||p.county].filter(Boolean).filter((v,i,a)=>a.indexOf(v)===i).slice(0,2).join(", ");
+}
+$("gps").addEventListener("click",()=>locate(false));
 
 /* ============ Rota adayları ============ */
 const OSRM="https://router.project-osrm.org/route/v1/driving/";
@@ -508,10 +533,17 @@ $("settings").addEventListener("close",()=>{
   S.ac=Math.round(S.ac); save(); if(state.routes.length) compute();
 });
 
-/* ============ Açılışta örnek rota ============ */
-places.from={lat:40.9906,lon:29.0291,name:"Kadıköy",detail:"İstanbul"}; $("from").value="Kadıköy, İstanbul";
-places.to={lat:38.4192,lon:27.1287,name:"Konak",detail:"İzmir"}; $("to").value="Konak, İzmir";
-run();
+/* ============ Açılış: izin verilmişse konumla başla, yoksa örnek rota ============ */
+function sample(){
+  places.from={lat:40.9906,lon:29.0291,name:"Kadıköy",detail:"İstanbul"}; $("from").value="Kadıköy, İstanbul";
+  places.to={lat:38.4192,lon:27.1287,name:"Konak",detail:"İzmir"}; $("to").value="Konak, İzmir";
+  run().then(()=>{ if(!$("status").classList.contains("err")) status($("status").textContent+" Örnek rota gösteriliyor; kendi konumunuz için Konumum'a dokunun."); });
+}
+(async()=>{
+  let perm="prompt"; try{ perm=(await navigator.permissions.query({name:"geolocation"})).state; }catch(e){}
+  if(perm==="granted" && await locate(true)){ $("to").focus(); status("Konumunuz alındı. Nereye gideceğinizi yazın."); }
+  else sample();
+})();
 if("serviceWorker" in navigator && location.protocol==="https:") navigator.serviceWorker.register("sw.js").catch(()=>{});
 </script>
 </body>
