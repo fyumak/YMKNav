@@ -125,6 +125,8 @@ dialog .row button.primary{background:var(--sign);border-color:var(--sign);color
 .drive button{margin-left:auto;background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.4);color:#fff;border-radius:8px;padding:8px 10px;cursor:pointer}
 .mapwrap{position:relative;min-width:0}
 .leaflet-container{font:12px var(--body)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9)}}
+:root[data-theme="dark"] .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9)}
 @media (max-width:820px){
   .app{grid-template-columns:1fr;grid-template-rows:42vh auto;height:auto;min-height:100%}
   .mapwrap{order:-1;height:42vh} #map{height:42vh}
@@ -167,7 +169,7 @@ dialog .row button.primary{background:var(--sign);border-color:var(--sign);color
       <ol class="steps" id="steps"></ol>
     </div>
 
-    <p class="note"><b>Nasıl hesaplanıyor?</b> Rotalar OpenStreetMap verisiyle (OSRM) bulunur; ücretli, ücretsiz ve otoyolsuz alternatifler birlikte denenir. <b>Yol ücreti</b> ücretli yol kilometresi ve köprü/tünel geçişlerinden 2026 otomobil (1. sınıf) tarifelerine göre tahmin edilir. <b>Yakıt</b> Qashqai e-Power'ın seri hibrit yapısına göre hesaplanır: hıza bağlı hava direnci, yuvarlanma direnci, yokuşlar (Open-Meteo yükseklik verisi), yokuş aşağı ve frende geri kazanım (küçük batarya sınırıyla), dur-kalk kayıpları ve klima yükü. Değerler tahminidir; tarifeleri ve yakıt fiyatını Ayarlar'dan güncelleyebilirsiniz.</p>
+    <p class="note"><b>Nasıl hesaplanıyor?</b> Rotalar OpenStreetMap verisiyle (Valhalla, yedek olarak OSRM) bulunur; ücretli, ücretsiz ve otoyolsuz alternatifler birlikte denenir. <b>Yol ücreti</b> ücretli yol kilometresi ve köprü/tünel geçişlerinden 2026 otomobil (1. sınıf) tarifelerine göre tahmin edilir. <b>Yakıt</b> Qashqai e-Power'ın seri hibrit yapısına göre hesaplanır: hıza bağlı hava direnci, yuvarlanma direnci, yokuşlar (Open-Meteo yükseklik verisi), yokuş aşağı ve frende geri kazanım (küçük batarya sınırıyla), dur-kalk kayıpları ve klima yükü. Değerler tahminidir; tarifeleri ve yakıt fiyatını Ayarlar'dan güncelleyebilirsiniz.</p>
   </section>
   <div class="mapwrap"><div id="map"></div><div class="drive" id="drive" hidden><div class="ar" id="dAr">↑</div><div><div class="t" id="dT"></div><div class="m" id="dM"></div></div><button type="button" id="stopDrive">Bitir</button></div></div>
 </div>
@@ -236,8 +238,8 @@ const status = (t,err)=>{ const el=$("status"); el.textContent=t||""; el.classLi
 
 /* ============ Harita ============ */
 const map = L.map("map",{zoomControl:true}).setView([39.2,33.5],6);
-L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png",{
-  maxZoom:19, subdomains:"abcd", attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> katkıcıları &copy; <a href="https://carto.com/">CARTO</a>'}).addTo(map);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{
+  maxZoom:19, attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> katkıcıları'}).addTo(map);
 const layer = L.layerGroup().addTo(map);
 let markers=[], posMarker=null;
 
@@ -379,20 +381,64 @@ async function osrm(a,b,extra){
   const url=`${OSRM}${a.lon},${a.lat};${b.lon},${b.lat}?overview=full&geometries=geojson&steps=true&annotations=distance,duration&${extra}`;
   const r=await fetch(url); const j=await r.json(); if(j.code!=="Ok") throw new Error(j.message||j.code); return j.routes;
 }
+async function baseCandidates(a,b){
+  try{ return await valhallaCandidates(a,b); }catch(e){ console.warn("Valhalla:",e); return osrmCandidates(a,b); }
+}
 async function candidates(a,b){
-  if(!S.gKey) return osrmCandidates(a,b);
-  const [g,o]=await Promise.allSettled([googleCandidates(a,b), osrmCandidates(a,b)]);
+  if(!S.gKey) return baseCandidates(a,b);
+  const [g,o]=await Promise.allSettled([googleCandidates(a,b), baseCandidates(a,b)]);
   if(o.status==="fulfilled") buildTollGrid(o.value);
   if(g.status==="fulfilled" && g.value.length) return g.value;
   if(g.status==="rejected") googleWarn(g.reason);
   if(o.status==="fulfilled") return o.value; throw o.reason;
 }
 async function osrmCandidates(a,b){
-  const reqs=[["alternatives=3","Önerilen"],["alternatives=2&exclude=toll","Ücretsiz yollar"],["alternatives=1&exclude=motorway","Otoyolsuz"],["exclude=ferry","Feribotsuz"]];
+  const reqs=[["alternatives=3","Önerilen"]]; // genel OSRM sunucusu exclude= desteklemiyor
   const res=await Promise.allSettled(reqs.map(([q])=>osrm(a,b,q)));
   const all=[]; res.forEach((r,i)=>{ if(r.status==="fulfilled") r.value.forEach(rt=>{rt._src=reqs[i][1]; all.push(rt);}); });
   if(!all.length){ const e=res.find(r=>r.status==="rejected"); throw e? e.reason : new Error("Rota bulunamadı"); }
   // aynı rotaları ayıkla
+  const out=[]; for(const r of all){ if(!out.some(o=>Math.abs(o.distance-r.distance)<Math.max(150,r.distance*0.003) && Math.abs(o.duration-r.duration)<Math.max(45,r.duration*0.004))) out.push(r); }
+  return out;
+}
+
+/* ============ Valhalla (FOSSGIS genel sunucusu, OpenStreetMap) ============ */
+/* Ücretli yol bilgisini manevra bazında verir, Türkçe talimat üretir; ücretsiz, en kısa ve otoyolsuz rota seçeneklerini destekler. */
+const VAL="https://valhalla1.openstreetmap.de/route?json=";
+const VTYPE={1:["depart"],2:["depart"],3:["depart"],4:["arrive"],5:["arrive"],6:["arrive"],7:["continue","straight"],8:["continue","straight"],
+  9:["turn","slight right"],10:["turn","right"],11:["turn","sharp right"],12:["turn","uturn"],13:["turn","uturn"],14:["turn","sharp left"],15:["turn","left"],16:["turn","slight left"],
+  17:["on ramp","straight"],18:["on ramp","slight right"],19:["on ramp","slight left"],20:["off ramp","slight right"],21:["off ramp","slight left"],
+  22:["fork","straight"],23:["fork","slight right"],24:["fork","slight left"],25:["merge","straight"],26:["roundabout","right"],27:["exit roundabout","straight"],
+  28:["continue","straight"],29:["continue","straight"],37:["merge","slight right"],38:["merge","slight left"]};
+function fromValhalla(trip,src){
+  const leg=trip.legs[0], pts=decodePoly(leg.shape,6), dist=[], durs=[], steps=[];
+  for(let i=1;i<pts.length;i++) dist.push(hav(pts[i-1],pts[i]));
+  for(let i=0;i<pts.length-1;i++) durs.push(0);
+  for(const m of leg.maneuvers){
+    const b=m.begin_shape_index, e=Math.max(m.end_shape_index,b), len=m.length*1000, t=m.time||0;
+    let segSum=0; for(let i=b;i<e;i++) segSum+=dist[i]; for(let i=b;i<e;i++) durs[i]=t*(dist[i]/(segSum||1));
+    const tp=VTYPE[m.type]||["continue","straight"], names=m.street_names||[], ref=names.find(n=>/^O-?\s?\d+/i.test(n))||"";
+    const v=t>0? len/t : 10, nInt=v<16.7? Math.max(1,Math.round(len/200)) : 1;
+    steps.push({distance:len,duration:t,name:names.filter(n=>n!==ref).join(", "),ref,_text:m.instruction||"",
+      maneuver:{type:tp[0],modifier:tp[1],location:pts[b],exit:m.roundabout_exit_count},geometry:{coordinates:pts.slice(b,e+1)},
+      intersections:Array.from({length:nInt},()=>({classes:m.toll?["toll"]:[]}))});
+  }
+  return {distance:trip.summary.length*1000,duration:trip.summary.time,geometry:{type:"LineString",coordinates:pts},legs:[{steps,annotation:{distance:dist,duration:durs}}],_real:true,_src:src};
+}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function valhallaCandidates(a,b){
+  const base={locations:[{lat:a.lat,lon:a.lon},{lat:b.lat,lon:b.lon}],costing:"auto",directions_options:{language:"tr-TR",units:"kilometers"}};
+  const reqs=[[{alternates:2},"Önerilen"],[{costing_options:{auto:{use_tolls:0}}},"Ücretsiz yollar"],[{costing_options:{auto:{shortest:true}}},"En kısa yol"],[{costing_options:{auto:{use_highways:0,use_tolls:0}}},"Otoyolsuz"]];
+  const all=[]; let first=null;
+  for(let i=0;i<reqs.length;i++){ // sunucuyu yormamak için sırayla
+    status(`Rotalar hesaplanıyor (${i+1}/${reqs.length})…`);
+    try{ const r=await fetch(VAL+encodeURIComponent(JSON.stringify({...base,...reqs[i][0]}))); const j=await r.json();
+      if(!r.ok||!j.trip) throw new Error(j.error||("HTTP "+r.status));
+      all.push(fromValhalla(j.trip,reqs[i][1])); for(const alt of (j.alternates||[])) all.push(fromValhalla(alt.trip,reqs[i][1]+" (alternatif)"));
+    }catch(e){ first=first||e; if(i===0) throw e; }
+    if(i<reqs.length-1) await sleep(350);
+  }
+  if(!all.length) throw first||new Error("Rota bulunamadı");
   const out=[]; for(const r of all){ if(!out.some(o=>Math.abs(o.distance-r.distance)<Math.max(150,r.distance*0.003) && Math.abs(o.duration-r.duration)<Math.max(45,r.duration*0.004))) out.push(r); }
   return out;
 }
@@ -418,8 +464,8 @@ async function googlePlace(it){
   const j=await gfetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(it.placeId)}?languageCode=tr${gSession?"&sessionToken="+gSession:""}`,null,"location");
   gSession=null; it.lat=j.location.latitude; it.lon=j.location.longitude; return it;
 }
-function decodePoly(str){ let i=0,lat=0,lng=0; const out=[];
-  while(i<str.length){ for(const k of [0,1]){ let b,sh=0,res=0; do{ b=str.charCodeAt(i++)-63; res|=(b&31)<<sh; sh+=5; }while(b>=32); const d=(res&1)?~(res>>1):(res>>1); if(k===0) lat+=d; else lng+=d; } out.push([lng/1e5,lat/1e5]); }
+function decodePoly(str,prec=5){ const f=Math.pow(10,prec); let i=0,lat=0,lng=0; const out=[];
+  while(i<str.length){ for(const k of [0,1]){ let b,sh=0,res=0; do{ b=str.charCodeAt(i++)-63; res|=(b&31)<<sh; sh+=5; }while(b>=32); const d=(res&1)?~(res>>1):(res>>1); if(k===0) lat+=d; else lng+=d; } out.push([lng/f,lat/f]); }
   return out; }
 const GMAN={DEPART:["depart"],STRAIGHT:["continue","straight"],TURN_LEFT:["turn","left"],TURN_RIGHT:["turn","right"],TURN_SLIGHT_LEFT:["turn","slight left"],TURN_SLIGHT_RIGHT:["turn","slight right"],
   TURN_SHARP_LEFT:["turn","sharp left"],TURN_SHARP_RIGHT:["turn","sharp right"],UTURN_LEFT:["turn","uturn"],UTURN_RIGHT:["turn","uturn"],MERGE:["merge","straight"],
@@ -505,19 +551,24 @@ function refRate(ref){
   if(n===6) return {rate:S.o6,label:"O-6 Malkara–Çanakkale"};
   return {rate:S.kgm,label:`O-${n} (KGM)`};
 }
+// Ücretsiz otoyol/çevre yolları: O-1, O-2 (İstanbul), O-20 (Ankara çevre), O-30 (İzmir çevre)
+function refTolled(s){ const m=(s.ref||"").toUpperCase().match(/O-?\s?(\d+)/); if(!m) return false; const n=+m[1];
+  if([1,2,20,30].includes(n)) return false; if(/çevre ?yolu/i.test(s.name||"") && ![5,7].includes(n)) return false; return true; }
 function tolls(route){
   const steps=route.legs.flatMap(l=>l.steps); let byRoad=new Map(); let tollM=0; const crossed=new Map();
   if(route._google){ const g=googleTolls(route); byRoad=g.byRoad; tollM=g.tollM; }
-  else for(const s of steps){
+  else{ const noInfo=!route._real && !steps.some(s=>(s.intersections||[]).some(i=>(i.classes||[]).includes("toll")));
+  for(const s of steps){
     const ints=s.intersections||[]; const n=ints.length||1;
-    const tolled=ints.filter(i=>(i.classes||[]).includes("toll")).length;
+    let tolled=ints.filter(i=>(i.classes||[]).includes("toll")).length;
+    if(noInfo && refTolled(s)) tolled=n; // sunucu ücret bilgisi vermiyorsa: otoyol numarasından tahmin
     const nm=((s.name||"")+" "+(s.ref||"")).toLowerCase();
     // köprü / tünel: ad eşleşmesi
     for(const b of BRIDGES) if(b.keys.some(k=>nm.includes(k))) crossed.set(b.id,{b,step:s});
     if(!tolled) continue;
     const d=s.distance*tolled/n; tollM+=d; s._toll=true;
     const {rate,label}=refRate(s.ref); const cur=byRoad.get(label)||{m:0,rate}; cur.m+=d; byRoad.set(label,cur);
-  }
+  } }
   // köprü / tünel: konum eşleşmesi
   const c=route.geometry.coordinates;
   for(const b of BRIDGES){ if(crossed.has(b.id)) continue; const p=[b.lon,b.lat];
@@ -553,7 +604,7 @@ function fuelModel(route, elev){
   let hPrev=hAt(0);
   for(let i=0;i<ann.length;i++){
     const [d,t]=ann[i]; if(!d) continue;
-    const vOsrm=t>0? d/t : 13; const v=Math.min(route._google? vOsrm : vOsrm/0.8, cruise); // OSRM hız sınırının ~%80'ini kullanır; seyir hızınızla sınırlı
+    const vOsrm=t>0? d/t : 13; const v=Math.min(route._google||route._real? vOsrm : vOsrm/0.8, cruise); // OSRM hız sınırının ~%80'ini kullanır; seyir hızınızla sınırlı
     const tt=d/Math.max(v,1); timeS+=tt;
     const h=hAt(cum[i+1]); const dh=h-hPrev; hPrev=h; if(dh>0) climbUp+=dh;
     const Fr=CAR.Crr*m*CAR.g, Fa=0.5*CAR.rho*CAR.CdA*v*v;
@@ -564,7 +615,7 @@ function fuelModel(route, elev){
   // dur-kalk: dönüşler, kavşak sonları, döner kavşaklar ve şehir içi ışıklar
   const steps=route.legs.flatMap(l=>l.steps); let stops=0;
   for(const s of steps){
-    const v=s.duration>0? Math.min(s.distance/s.duration/(route._google?1:0.8),cruise) : 10; const typ=s.maneuver.type, mod=s.maneuver.modifier||"";
+    const v=s.duration>0? Math.min(s.distance/s.duration/(route._google||route._real?1:0.8),cruise) : 10; const typ=s.maneuver.type, mod=s.maneuver.modifier||"";
     let vmin=null;
     if(typ==="end of road") vmin=0;
     else if(typ==="roundabout"||typ==="rotary"||typ==="roundabout turn") vmin=5.5;

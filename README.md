@@ -17,9 +17,9 @@ Ayarlar'a bir Google Maps Platform API anahtarı girilirse adres önerileri **Pl
 
 ## Veri kaynakları
 
-- Rota: [OSRM](https://project-osrm.org/) genel sunucusu (OpenStreetMap verisi)
+- Rota: [Valhalla](https://valhalla1.openstreetmap.de/) FOSSGIS genel sunucusu (ücretli yol bilgisi, Türkçe talimat), yedek olarak [OSRM](https://project-osrm.org/)
 - Adres arama: [Photon](https://photon.komoot.io/), yedek olarak Nominatim
 - Yükseklik: [Open-Meteo Elevation API](https://open-meteo.com/en/docs/elevation-api)
-- Harita: CARTO Voyager, © OpenStreetMap katkıcıları
+- Harita: OpenStreetMap standart karoları, © OpenStreetMap katkıcıları
 
 Yol ücretleri ve yakıt fiyatı uygulamadaki **Ayarlar** bölümünden güncellenebilir. Tüm değerler tahminidir.
