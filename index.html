@@ -199,6 +199,7 @@ dialog .row button.primary{background:var(--sign);border-color:var(--sign);color
       <label for="s_o21">Ankara–Niğde (O-21)</label><input id="s_o21" type="number" step="0.01" min="0">
       <label for="s_o6">Malkara–Çanakkale (O-6)</label><input id="s_o6" type="number" step="0.01" min="0">
       <label for="s_other">Diğer ücretli yollar</label><input id="s_other" type="number" step="0.01" min="0">
+      <label for="s_ferry">Feribot, araç + sürücü (₺/geçiş)</label><input id="s_ferry" type="number" step="10" min="0">
     </fieldset>
     <fieldset class="gset"><legend>Google (isteğe bağlı)</legend>
       <label for="s_gKey">Google API anahtarı</label><input id="s_gKey" type="text" autocomplete="off" spellcheck="false" placeholder="AIza…">
@@ -221,7 +222,7 @@ const BRIDGES = [
   {id:"fsm", name:"Fatih Sultan Mehmet Köprüsü", lat:41.0911, lon:29.0613, r:450, fee:59, keys:["fatih sultan mehmet"]},
   {id:"avrasya", name:"Avrasya Tüneli", lat:41.0003, lon:28.9975, r:600, fee:370, keys:["avrasya"]}
 ];
-const DEFAULTS = {gKey:"", fuelPrice:60, cruise:120, loadKg:80, ac:1, kgm:0.87, o5:3.75, o7:2.2, o21:2.25, o6:2.5, other:1.5,
+const DEFAULTS = {gKey:"", ferry:800, fuelPrice:60, cruise:120, loadKg:80, ac:1, kgm:0.87, o5:3.75, o7:2.2, o21:2.25, o6:2.5, other:1.5,
   bridges:Object.fromEntries(BRIDGES.map(b=>[b.id,b.fee]))};
 let S = load();
 function load(){ try{ const v=JSON.parse(localStorage.getItem("rota4.settings")||"null"); if(v) return {...DEFAULTS,...v,bridges:{...DEFAULTS.bridges,...(v.bridges||{})}}; }catch(e){} return structuredClone(DEFAULTS); }
@@ -419,16 +420,17 @@ function fromValhalla(trip,src){
     let segSum=0; for(let i=b;i<e;i++) segSum+=dist[i]; for(let i=b;i<e;i++) durs[i]=t*(dist[i]/(segSum||1));
     const tp=VTYPE[m.type]||["continue","straight"], names=m.street_names||[], ref=names.find(n=>/^O-?\s?\d+/i.test(n))||"";
     const v=t>0? len/t : 10, nInt=v<16.7? Math.max(1,Math.round(len/200)) : 1;
-    steps.push({distance:len,duration:t,name:names.filter(n=>n!==ref).join(", "),ref,_text:m.instruction||"",
+    const ferry=m.type===28||m.travel_type==="ferry"||/feribot|ferry/i.test(m.instruction||"");
+    steps.push({distance:len,duration:t,name:names.filter(n=>n!==ref).join(", "),ref,_text:m.instruction||"",_ferry:ferry,
       maneuver:{type:tp[0],modifier:tp[1],location:pts[b],exit:m.roundabout_exit_count},geometry:{coordinates:pts.slice(b,e+1)},
-      intersections:Array.from({length:nInt},()=>({classes:m.toll?["toll"]:[]}))});
+      intersections:Array.from({length:nInt},()=>({classes:m.toll&&!ferry?["toll"]:[]}))});
   }
   return {distance:trip.summary.length*1000,duration:trip.summary.time,geometry:{type:"LineString",coordinates:pts},legs:[{steps,annotation:{distance:dist,duration:durs}}],_real:true,_src:src};
 }
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function valhallaCandidates(a,b){
   const base={locations:[{lat:a.lat,lon:a.lon},{lat:b.lat,lon:b.lon}],costing:"auto",directions_options:{language:"tr-TR",units:"kilometers"}};
-  const reqs=[[{alternates:2},"Önerilen"],[{costing_options:{auto:{use_tolls:0}}},"Ücretsiz yollar"],[{costing_options:{auto:{shortest:true}}},"En kısa yol"],[{costing_options:{auto:{use_highways:0,use_tolls:0}}},"Otoyolsuz"]];
+  const reqs=[[{alternates:2},"Önerilen"],[{costing_options:{auto:{use_tolls:0}}},"Ücretsiz yollar"],[{costing_options:{auto:{shortest:true}}},"En kısa yol"],[{costing_options:{auto:{use_highways:0,use_tolls:0,use_ferry:0}}},"Otoyolsuz, feribotsuz"]];
   const all=[]; let first=null;
   for(let i=0;i<reqs.length;i++){ // sunucuyu yormamak için sırayla
     status(`Rotalar hesaplanıyor (${i+1}/${reqs.length})…`);
@@ -576,6 +578,8 @@ function tolls(route){
   const items=[]; let total=0;
   for(const [label,v] of byRoad){ const cost=v.m/1000*v.rate; total+=cost; items.push([label+` · ${km(v.m)}`,cost]); }
   for(const {b} of crossed.values()){ const fee=S.bridges[b.id]??b.fee; total+=fee; items.push([b.name,fee]); }
+  const ferries=steps.filter(s=>s._ferry && s.distance>500).length;
+  if(ferries){ const fee=ferries*S.ferry; total+=fee; items.push([`Feribot (${ferries} geçiş, tahmini)`,fee]); }
   if(route._google && route._gToll!=null && route._gToll>0) items.push(["Google'ın tahmini (bilgi için)",route._gToll]);
   return {total,tollM,items};
 }
@@ -778,7 +782,7 @@ function drawMarkers(){
 
 /* ============ Ayarlar penceresi ============ */
 const bset=$("bridgeSet"); BRIDGES.forEach(b=>{ bset.insertAdjacentHTML("beforeend",`<label for="s_b_${b.id}">${esc(b.name)}</label><input id="s_b_${b.id}" type="number" step="1" min="0">`); });
-const F=["fuelPrice","cruise","loadKg","ac","kgm","o5","o7","o21","o6","other"];
+const F=["ferry","fuelPrice","cruise","loadKg","ac","kgm","o5","o7","o21","o6","other"];
 function fill(v){ $("s_gKey").value=v.gKey||""; F.forEach(k=>$("s_"+k).value=v[k]); BRIDGES.forEach(b=>$("s_b_"+b.id).value=v.bridges[b.id]); }
 $("openSettings").addEventListener("click",()=>{ fill(S); $("settings").showModal(); });
 $("resetSettings").addEventListener("click",()=>fill({...DEFAULTS,gKey:S.gKey}));
