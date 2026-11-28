@@ -430,7 +430,9 @@ function fromValhalla(trip,src){
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function valhallaCandidates(a,b){
   const base={locations:[{lat:a.lat,lon:a.lon},{lat:b.lat,lon:b.lon}],costing:"auto",directions_options:{language:"tr-TR",units:"kilometers"}};
-  const reqs=[[{alternates:2},"Önerilen"],[{costing_options:{auto:{use_tolls:0}}},"Ücretsiz yollar"],[{costing_options:{auto:{shortest:true}}},"En kısa yol"],[{costing_options:{auto:{use_highways:0,use_tolls:0,use_ferry:0}}},"Otoyolsuz, feribotsuz"]];
+  // Pahalı köprü/tünellerin gişesi OSM'de yol olarak işaretli olmayabiliyor: ücretsiz seçeneklerde bu noktalardan kaçın
+  const avoid=BRIDGES.filter(x=>["osmangazi","canakkale","yss","avrasya"].includes(x.id)).map(x=>({lat:x.lat,lon:x.lon}));
+  const reqs=[[{alternates:2},"Önerilen"],[{costing_options:{auto:{use_tolls:0}},exclude_locations:avoid},"Ücretsiz yollar"],[{costing_options:{auto:{shortest:true}}},"En kısa yol"],[{costing_options:{auto:{use_highways:0,use_tolls:0,use_ferry:0}},exclude_locations:avoid},"Otoyolsuz, feribotsuz"]];
   const all=[]; let first=null;
   for(let i=0;i<reqs.length;i++){ // sunucuyu yormamak için sırayla
     status(`Rotalar hesaplanıyor (${i+1}/${reqs.length})…`);
@@ -660,8 +662,8 @@ async function run(){
     status("Rotalar hesaplanıyor…");
     const rs=await candidates(a,b);
     status(`${rs.length} farklı rota bulundu. Yükseklik verisi alınıyor…`);
-    const ev=await Promise.allSettled(rs.map(r=>elevations(samplePoints(r,100))));
-    rs.forEach((r,i)=>{ r._elev=ev[i].status==="fulfilled"?ev[i].value:null; });
+    for(const r of rs){ // sırayla, hata olursa bir kez tekrar dene
+      r._elev=null; for(let k=0;k<2&&!r._elev;k++){ try{ r._elev=await elevations(samplePoints(r,100)); }catch(e){ await sleep(1200); } } }
     state.routes=rs; state.a=a; state.b=b;
     compute(); drawMarkers();
     const flat=rs.some(r=>!r._elev);
