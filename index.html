@@ -13,9 +13,9 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Inter:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <style>
-/* Yerleşim: masaüstünde solda panel (arama + 4 başlık), sağda harita; telefonda harita üstte, panel altta. */
+/* Yerleşim: masaüstünde solda panel (arama + 3 başlık), sağda harita; telefonda harita üstte, panel altta. */
 :root{
-  --bg:#eef1f4; --panel:#ffffff; --fg:#15202b; --muted:#5b6876; --line:#d6dde4; --field:#f5f7f9;
+  --bg:#ffffff; --panel:#ffffff; --fg:#111111; --muted:#666666; --line:#e2e2e2; --field:#f4f4f4;
   --toll:#0d7a43; --fast:#1c5fd0; --short:#b8730a; --fuel:#6d3fc0;
   --sign:#0b5d36; --warn:#b42318;
   --display:"Barlow Condensed","Arial Narrow",system-ui,sans-serif;
@@ -23,10 +23,10 @@
   color-scheme:light;
 }
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
-  --bg:#0f151b; --panel:#161e26; --fg:#e7edf3; --muted:#93a1b0; --line:#2a3642; --field:#1d2731;
+  --bg:#000000; --panel:#000000; --fg:#f2f2f2; --muted:#9a9a9a; --line:#262626; --field:#141414;
   --toll:#34b877; --fast:#5b93f0; --short:#e3a23a; --fuel:#a47cf0; --sign:#1f8a55; --warn:#f97066; color-scheme:dark}}
 :root[data-theme="dark"]{
-  --bg:#0f151b; --panel:#161e26; --fg:#e7edf3; --muted:#93a1b0; --line:#2a3642; --field:#1d2731;
+  --bg:#000000; --panel:#000000; --fg:#f2f2f2; --muted:#9a9a9a; --line:#262626; --field:#141414;
   --toll:#34b877; --fast:#5b93f0; --short:#e3a23a; --fuel:#a47cf0; --sign:#1f8a55; --warn:#f97066; color-scheme:dark}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
@@ -73,18 +73,22 @@ form.search{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:cent
 .sugg button:hover,.sugg button.on{background:var(--field)}
 .sugg small{color:var(--muted)}
 .swap{background:var(--field);border:1px solid var(--line);border-radius:8px;width:36px;height:36px;cursor:pointer;color:var(--fg);font-size:16px}
+.start{position:sticky;bottom:calc(10px + env(safe-area-inset-bottom,0px));z-index:5;display:flex;align-items:center;gap:12px;width:100%;border:0;border-radius:12px;padding:13px 16px;background:var(--c,var(--fast));color:#fff;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.25);text-align:left}
+.start svg{width:26px;height:26px;flex:none}
+.start b{display:block;font:700 20px/1.1 var(--display);letter-spacing:.05em;text-transform:uppercase}
+.start small{display:block;font:500 12.5px var(--body);opacity:.9}
 .go{grid-column:1/-1;background:var(--sign);color:#fff;border:0;border-radius:8px;padding:11px;font:700 17px var(--display);letter-spacing:.06em;text-transform:uppercase;cursor:pointer}
 .go:disabled{opacity:.6;cursor:wait}
 .status{font-size:13px;color:var(--muted);min-height:1.2em}
 .status.err{color:var(--warn)}
-.cards{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.card{--c:var(--fast);text-align:left;background:var(--panel);border:1px solid var(--line);border-top:5px solid var(--c);border-radius:10px;padding:10px 12px 12px;cursor:pointer;color:var(--fg);display:flex;flex-direction:column;gap:6px;min-width:0;font:inherit}
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.card{--c:var(--fast);text-align:left;background:var(--panel);border:1px solid var(--line);border-top:5px solid var(--c);border-radius:10px;padding:9px 9px 10px;cursor:pointer;color:var(--fg);display:flex;flex-direction:column;gap:6px;min-width:0;font:inherit}
 .card.on{border-color:var(--c);box-shadow:0 0 0 2px var(--c) inset}
 .card[data-k="toll"]{--c:var(--toll)} .card[data-k="fast"]{--c:var(--fast)} .card[data-k="short"]{--c:var(--short)} .card[data-k="fuel"]{--c:var(--fuel)}
 .card h3{margin:0;font:700 15px/1.1 var(--display);letter-spacing:.06em;text-transform:uppercase;color:var(--c)}
-.card .big{font:700 28px/1 var(--display);font-variant-numeric:tabular-nums}
+.card .big{font:700 23px/1 var(--display);white-space:nowrap;font-variant-numeric:tabular-nums}
 .card .big small{font-size:15px;font-weight:600;color:var(--muted);margin-left:2px}
-.card dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:2px 8px;font-size:12px;font-variant-numeric:tabular-nums}
+.card dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:2px 6px;font-size:11.5px;font-variant-numeric:tabular-nums}
 .card dt{color:var(--muted)} .card dd{margin:0;text-align:right}
 .card .via{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .card .same{font-size:11px;color:var(--muted);font-style:italic}
@@ -146,14 +150,20 @@ body.navmode .mapwrap,body.navmode #map{height:100vh;height:100dvh}
 .drive button{margin-left:auto;background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.4);color:#fff;border-radius:8px;padding:8px 10px;cursor:pointer}
 .mapwrap{position:relative;min-width:0}
 .leaflet-container{font:12px var(--body)}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9)}}
-:root[data-theme="dark"] .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9)}
+/* Harita: aydınlıkta beyaz zemin üzerinde gri tonlar, karanlıkta siyah zemin */
+#map{background:var(--bg)}
+.leaflet-tile-pane{filter:grayscale(1) brightness(1.06) contrast(.92)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .leaflet-tile-pane{filter:grayscale(1) invert(1) brightness(.78) contrast(1.2)}}
+:root[data-theme="dark"] .leaflet-tile-pane{filter:grayscale(1) invert(1) brightness(.78) contrast(1.2)}
+.leaflet-control-attribution,.leaflet-bar a{background:var(--panel)!important;color:var(--muted)!important;border-color:var(--line)!important}
+.leaflet-control-attribution a{color:var(--muted)!important}
 @media (max-width:820px){
   .app{grid-template-columns:1fr;grid-template-rows:42vh auto;height:auto;min-height:100%}
   .mapwrap{order:-1;height:42vh} #map{height:42vh}
   .panel{border-right:0;overflow:visible}
 }
-@media (max-width:380px){.cards{grid-template-columns:1fr}}
+@media (max-width:340px){.cards{grid-template-columns:1fr}}
+@media (max-width:520px){.card .big{font-size:clamp(16px,4.8vw,23px)} header .sub{display:none}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
@@ -162,8 +172,9 @@ body.navmode .mapwrap,body.navmode #map{height:100vh;height:100dvh}
   <section class="panel">
     <header>
       <div class="logo">YMKNav</div>
-      <div class="sub">Dört başlıkta rota karşılaştırma<br>Araç: Nissan Qashqai e-Power</div>
-      <button class="icon-btn" id="openSettings" type="button">Ayarlar</button>
+      <div class="sub">Üç başlıkta rota karşılaştırma</div>
+      <button class="icon-btn" id="themeBtn" type="button" title="Görünüm">Otomatik</button>
+      <button class="icon-btn" id="openSettings" type="button" style="margin-left:0">Ayarlar</button>
     </header>
 
     <form class="search" id="searchForm" autocomplete="off">
@@ -181,16 +192,16 @@ body.navmode .mapwrap,body.navmode #map{height:100vh;height:100dvh}
       <button class="card empty" data-k="toll" type="button"><h3>En az yol ücreti</h3><div class="big">—</div></button>
       <button class="card empty" data-k="fast" type="button"><h3>En hızlı</h3><div class="big">—</div></button>
       <button class="card empty" data-k="short" type="button"><h3>En kısa</h3><div class="big">—</div></button>
-      <button class="card empty" data-k="fuel" type="button"><h3>En az yakıt</h3><div class="big">—</div></button>
     </div>
 
+    <button class="start" type="button" id="startDrive" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l13 8-13 8z" fill="currentColor"/></svg><span><b>Yolculuğu başlat</b><small id="startSub"></small></span></button>
     <div class="detail" id="detail" hidden>
-      <h4><span class="dot"></span><span id="detailTitle"></span><button class="icon-btn" type="button" id="startDrive">Sürüşü başlat</button></h4>
+      <h4><span class="dot"></span><span id="detailTitle"></span></h4>
       <div class="breakdown" id="breakdown"></div>
       <ol class="steps" id="steps"></ol>
     </div>
 
-    <p class="note"><b>Nasıl hesaplanıyor?</b> Rotalar OpenStreetMap verisiyle (Valhalla, yedek olarak OSRM) bulunur; ücretli, ücretsiz ve otoyolsuz alternatifler birlikte denenir. <b>Yol ücreti</b> ücretli yol kilometresi ve köprü/tünel geçişlerinden 2026 otomobil (1. sınıf) tarifelerine göre tahmin edilir. <b>Yakıt</b> Qashqai e-Power'ın seri hibrit yapısına göre hesaplanır: hıza bağlı hava direnci, yuvarlanma direnci, yokuşlar (Open-Meteo yükseklik verisi), yokuş aşağı ve frende geri kazanım (küçük batarya sınırıyla), dur-kalk kayıpları ve klima yükü. Değerler tahminidir; tarifeleri ve yakıt fiyatını Ayarlar'dan güncelleyebilirsiniz.</p>
+    <p class="note"><b>Nasıl hesaplanıyor?</b> Rotalar OpenStreetMap verisiyle (Valhalla, yedek olarak OSRM) bulunur; ücretli, ücretsiz ve otoyolsuz alternatifler birlikte denenir. <b>Yol ücreti</b> ücretli yol kilometresi ve köprü/tünel geçişlerinden 2026 otomobil (1. sınıf) tarifelerine göre tahmin edilir. Değerler tahminidir; tarifeleri Ayarlar'dan güncelleyebilirsiniz.</p>
   </section>
   <div class="mapwrap"><div id="map"></div>
     <button type="button" class="fab" id="centerBtn" hidden title="Konumuma ortala" aria-label="Konumuma ortala"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5" fill="currentColor"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4"/></svg></button>
@@ -216,12 +227,6 @@ body.navmode .mapwrap,body.navmode #map{height:100vh;height:100dvh}
 <dialog id="settings">
   <form method="dialog" id="settingsForm">
     <h2>Ayarlar</h2>
-    <fieldset><legend>Yakıt ve sürüş</legend>
-      <label for="s_fuelPrice">Benzin fiyatı (₺/L)</label><input id="s_fuelPrice" type="number" step="0.01" min="0">
-      <label for="s_cruise">Otoyolda seyir hızım (km/sa)</label><input id="s_cruise" type="number" step="5" min="60" max="160">
-      <label for="s_loadKg">Yolcu + yük (kg)</label><input id="s_loadKg" type="number" step="10" min="0" max="600">
-      <label for="s_ac">Klima / ısıtma</label><select id="s_ac"><option value="0">Kapalı</option><option value="1">Normal</option><option value="2">Yoğun</option></select>
-    </fieldset>
     <fieldset><legend>Otoyol tarifesi (₺/km)</legend>
       <label for="s_kgm">KGM otoyolları (O-1, O-3, O-4…)</label><input id="s_kgm" type="number" step="0.01" min="0">
       <label for="s_o5">İstanbul–İzmir (O-5)</label><input id="s_o5" type="number" step="0.01" min="0">
@@ -263,7 +268,7 @@ const STRAITS=[
 function segX(p1,p2,p3,p4){ const d=(p2[0]-p1[0])*(p4[1]-p3[1])-(p2[1]-p1[1])*(p4[0]-p3[0]); if(!d) return null;
   const t=((p3[0]-p1[0])*(p4[1]-p3[1])-(p3[1]-p1[1])*(p4[0]-p3[0]))/d, u=((p3[0]-p1[0])*(p2[1]-p1[1])-(p3[1]-p1[1])*(p2[0]-p1[0]))/d;
   return (t>=0&&t<=1&&u>=0&&u<=1)? [p1[0]+t*(p2[0]-p1[0]), p1[1]+t*(p2[1]-p1[1])] : null; }
-const DEFAULTS = {gKey:"", ferry:800, fuelPrice:60, cruise:120, loadKg:80, ac:1, kgm:0.87, o5:3.75, o7:2.2, o21:2.25, o6:2.5, other:1.5,
+const DEFAULTS = {gKey:"", ferry:800, kgm:0.87, o5:3.75, o7:2.2, o21:2.25, o6:2.5, other:1.5,
   bridges:Object.fromEntries(BRIDGES.map(b=>[b.id,b.fee]))};
 let S = load();
 function load(){ try{ const v=JSON.parse(localStorage.getItem("rota4.settings")||"null"); if(v) return {...DEFAULTS,...v,bridges:{...DEFAULTS.bridges,...(v.bridges||{})}}; }catch(e){} return structuredClone(DEFAULTS); }
@@ -583,16 +588,6 @@ function googleTolls(route){
   flush(); return {byRoad,tollM};
 }
 
-/* ============ Yükseklik ============ */
-const elevCache=new Map();
-async function elevations(pts){
-  const key=pts.map(p=>p[0].toFixed(3)+","+p[1].toFixed(3)).join("|");
-  if(elevCache.has(key)) return elevCache.get(key);
-  const lat=pts.map(p=>p[1].toFixed(4)).join(","), lon=pts.map(p=>p[0].toFixed(4)).join(",");
-  const r=await fetch(`https://api.open-meteo.com/v1/elevation?latitude=${lat}&longitude=${lon}`);
-  if(!r.ok) throw new Error("yükseklik"); const j=await r.json(); elevCache.set(key,j.elevation); return j.elevation;
-}
-
 /* ============ Geometri yardımcıları ============ */
 function hav(a,b){ const R=6371000,toR=Math.PI/180; const dLa=(b[1]-a[1])*toR,dLo=(b[0]-a[0])*toR; const x=Math.sin(dLa/2)**2+Math.cos(a[1]*toR)*Math.cos(b[1]*toR)*Math.sin(dLo/2)**2; return 2*R*Math.asin(Math.sqrt(x)); }
 
@@ -650,66 +645,9 @@ function tolls(route){
   return {total,tollM,items};
 }
 
-/* ============ Qashqai e-Power yakıt modeli ============ */
-/* Seri hibrit: tekerleği her zaman elektrik motoru çevirir; 1.5 VC-T motor jeneratör olarak çalışır.
-   Yakıt = tekerlek enerjisi / (yakıt→tekerlek verimi). Frenleme ve yokuş aşağı enerjisi küçük bataryaya
-   geri kazanılır (dolunca kayıp). Kalibrasyon: 90 km/sa düz ≈4,6 L/100km, 120 km/sa ≈6,4 L/100km, şehir ≈5 L/100km. */
-const CAR={mass:1760, Crr:0.0105, CdA:0.29*2.56, rho:1.20, g:9.81,
-  etaFuel:0.335,           // benzin→tekerlek (motor ~%39 × jeneratör/inverter/motor ~%86)
-  regen:0.62, batt:0.9,    // fren/yokuş geri kazanım verimi; batarya çevrim verimi
-  battKWh:1.0,             // kullanılabilir batarya tamponu (2,1 kWh brüt)
-  fuelKWhPerL:8.9};
-function fuelModel(route, elev){
-  const m=CAR.mass+S.loadKg, aux=[150,450,900][S.ac]; // W
-  const coords=route.geometry.coordinates;
-  const ann=route.legs.flatMap(l=>{ const a=l.annotation||{}; return (a.distance||[]).map((d,i)=>[d,a.duration[i]]); });
-  const cruise=S.cruise/3.6;
-  // kümülatif mesafe → yükseklik enterpolasyonu
-  let cum=[0]; for(let i=1;i<coords.length;i++) cum.push(cum[i-1]+(ann[i-1]?ann[i-1][0]:hav(coords[i-1],coords[i])));
-  const total=cum[cum.length-1]||1;
-  const hAt = elev ? (x=>{ const t=x/total*(elev.length-1); const i=Math.min(elev.length-2,Math.floor(t)); const f=t-i; return elev[i]*(1-f)+elev[i+1]*f; }) : (()=>0);
-  let fuelJ=0, buf=0, cap=CAR.battKWh*3.6e6, timeS=0, climbUp=0, regenJ=0;
-  const spend=(J)=>{ if(J<=0) return; const useB=Math.min(buf,J/CAR.batt); buf-=useB; J-=useB*CAR.batt; fuelJ+=J/CAR.etaFuel; };
-  const store=(J)=>{ const add=J*CAR.regen; const room=cap-buf; const st=Math.min(room,add); buf+=st; regenJ+=st; };
-  let hPrev=hAt(0);
-  for(let i=0;i<ann.length;i++){
-    const [d,t]=ann[i]; if(!d) continue;
-    const vOsrm=t>0? d/t : 13; const v=Math.min(route._google||route._real? vOsrm : vOsrm/0.8, cruise); // OSRM hız sınırının ~%80'ini kullanır; seyir hızınızla sınırlı
-    const tt=d/Math.max(v,1); timeS+=tt;
-    const h=hAt(cum[i+1]); const dh=h-hPrev; hPrev=h; if(dh>0) climbUp+=dh;
-    const Fr=CAR.Crr*m*CAR.g, Fa=0.5*CAR.rho*CAR.CdA*v*v;
-    const Ewheel=(Fr+Fa)*d + m*CAR.g*dh;
-    if(Ewheel>=0) spend(Ewheel); else store(-Ewheel);
-    spend(aux*tt); // klima/fan/elektronik yükü
-  }
-  // dur-kalk: dönüşler, kavşak sonları, döner kavşaklar ve şehir içi ışıklar
-  const steps=route.legs.flatMap(l=>l.steps); let stops=0;
-  for(const s of steps){
-    const v=s.duration>0? Math.min(s.distance/s.duration/(route._google||route._real?1:0.8),cruise) : 10; const typ=s.maneuver.type, mod=s.maneuver.modifier||"";
-    let vmin=null;
-    if(typ==="end of road") vmin=0;
-    else if(typ==="roundabout"||typ==="rotary"||typ==="roundabout turn") vmin=5.5;
-    else if(typ==="turn"&&/left|right/.test(mod)) vmin=mod.includes("slight")?11:4.5;
-    else if(typ==="fork"||typ==="off ramp") vmin=Math.max(0,v-8);
-    if(vmin!==null && v>vmin){ const ke=0.5*m*(v*v-vmin*vmin); store(ke); spend(ke); stops++; }
-    if(v<16.7){ // şehir içi: ara kavşakların bir kısmında dur-kalk
-      const k=Math.max(0,(s.intersections||[]).length-1)*0.22;
-      const ke=0.5*m*v*v*k; store(ke); spend(ke); stops+=k;
-    }
-  }
-  const litres=fuelJ/3.6e6/CAR.fuelKWhPerL;
-  return {litres, per100:litres/(route.distance/1e5), climbUp, regenKWh:regenJ/3.6e6, stops:Math.round(stops), flat:!elev};
-}
-function samplePoints(route,n){
-  const c=route.geometry.coordinates; let cum=[0]; for(let i=1;i<c.length;i++) cum.push(cum[i-1]+hav(c[i-1],c[i]));
-  const T=cum[cum.length-1], out=[]; let j=0;
-  for(let k=0;k<n;k++){ const x=T*k/(n-1); while(j<c.length-2&&cum[j+1]<x) j++; const f=cum[j+1]>cum[j]?(x-cum[j])/(cum[j+1]-cum[j]):0; out.push([c[j][0]+(c[j+1][0]-c[j][0])*f, c[j][1]+(c[j+1][1]-c[j][1])*f]); }
-  return out;
-}
-
 /* ============ Ana akış ============ */
-const CATS={toll:{t:"En az yol ücreti",color:"--toll"},fast:{t:"En hızlı",color:"--fast"},short:{t:"En kısa",color:"--short"},fuel:{t:"En az yakıt",color:"--fuel"}};
-let state={routes:[],best:{},sel:"fuel"};
+const CATS={toll:{t:"En az yol ücreti",color:"--toll"},fast:{t:"En hızlı",color:"--fast"},short:{t:"En kısa",color:"--short"}};
+let state={routes:[],best:{},sel:"fast"};
 const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 
 $("searchForm").addEventListener("submit",async e=>{ e.preventDefault(); await run(); });
@@ -725,24 +663,19 @@ async function run(){
     if(!a||!b){ status("Başlangıç ve varış noktasını yazın.",true); return; }
     status("Rotalar hesaplanıyor…");
     const rs=await candidates(a,b);
-    status(`${rs.length} farklı rota bulundu. Yükseklik verisi alınıyor…`);
-    for(const r of rs){ // sırayla, hata olursa bir kez tekrar dene
-      r._elev=null; for(let k=0;k<2&&!r._elev;k++){ try{ r._elev=await elevations(samplePoints(r,100)); }catch(e){ await sleep(1200); } } }
     state.routes=rs; state.a=a; state.b=b;
     compute(); drawMarkers();
-    const flat=rs.some(r=>!r._elev);
-    status(`${rs.length} farklı rota karşılaştırıldı.${rs[0]._google?" Süreler Google canlı trafik verisinden; turuncu yavaş, kırmızı yoğun trafik.":" Trafik renkleri için Ayarlar'a Google anahtarı girin."}${flat?" Yükseklik verisi alınamadı; yakıt düz yol varsayımıyla hesaplandı.":""}`);
+    status(`${rs.length} farklı rota karşılaştırıldı.${rs[0]._google?" Süreler Google canlı trafik verisinden; turuncu yavaş, kırmızı yoğun trafik.":" Trafik renkleri için Ayarlar'a Google anahtarı girin."}`);
   }catch(err){ console.error(err); const blocked=/failed to fetch|load failed|networkerror/i.test(String(err.message||err)); status(blocked? "Rota servislerine ulaşılamadı. Sayfa büyük olasılıkla internete erişimi engelleyen bir önizlemede açıldı (örneğin Claude uygulamasının dosya önizlemesi). Dosyayı indirip Chrome, Edge veya Safari ile açın." : "Rota alınamadı: "+(err.message||err)+". Tekrar deneyin.",true); }
   finally{ btn.disabled=false; }
 }
 function compute(){
-  for(const r of state.routes){ r._toll=tolls(r); r._fuel=fuelModel(r,r._elev); r._fuelTL=r._fuel.litres*S.fuelPrice; r._via=viaName(r); }
+  for(const r of state.routes){ r._toll=tolls(r); r._via=viaName(r); }
   const R=state.routes, by=(f,g)=>R.slice().sort((x,y)=>f(x)-f(y)||g(x)-g(y))[0];
   state.best={
     toll:by(r=>Math.round(r._toll.total),r=>r.duration),
     fast:by(r=>r.duration,r=>r._toll.total),
-    short:by(r=>r.distance,r=>r.duration),
-    fuel:by(r=>r._fuel.litres,r=>r.duration)
+    short:by(r=>r.distance,r=>r.duration)
   };
   renderCards(); select(state.sel);
 }
@@ -755,13 +688,12 @@ function renderCards(){
   const box=$("cards"); box.innerHTML="";
   for(const k of Object.keys(CATS)){
     const r=state.best[k]; const same=Object.keys(CATS).filter(o=>o!==k&&state.best[o]===r).map(o=>CATS[o].t);
-    const big = k==="toll"? (r._toll.total<1?"₺0":tl(r._toll.total)) : k==="fast"? dur(r.duration) : k==="short"? km(r.distance) : `${nf1.format(r._fuel.litres)}<small>L</small>`;
+    const big = k==="toll"? (r._toll.total<1?"₺0":tl(r._toll.total)) : k==="fast"? dur(r.duration) : km(r.distance);
     const b=document.createElement("button"); b.type="button"; b.className="card"+(state.sel===k?" on":""); b.dataset.k=k;
     b.innerHTML=`<h3>${CATS[k].t}</h3><div class="big">${big}</div>
       <div class="via" title="${esc(r._via)}">${esc(r._via||r._src)}</div>
-      <dl><dt>Süre</dt><dd>${dur(r.duration)}</dd><dt>Mesafe</dt><dd>${km(r.distance)}</dd>
-      <dt>Yol ücreti</dt><dd>${tl(r._toll.total)}</dd><dt>Yakıt</dt><dd>${nf1.format(r._fuel.litres)} L · ${tl(r._fuelTL)}</dd>
-      <dt>Toplam</dt><dd><b>${tl(r._toll.total+r._fuelTL)}</b></dd></dl>
+      <dl><dt>Süre</dt><dd>${dur(r.duration)}</dd><dt>Yol</dt><dd>${km(r.distance)}</dd>
+      <dt>Ücret</dt><dd>${tl(r._toll.total)}</dd></dl>
       ${same.length?`<div class="same">Aynı rota: ${esc(same.join(", "))}</div>`:""}`;
     b.addEventListener("click",()=>select(k)); box.appendChild(b);
   }
@@ -783,14 +715,12 @@ function select(k){
   renderDetail(k,r);
 }
 function renderDetail(k,r){
-  $("detail").hidden=false; $("detail").style.setProperty("--c",css(CATS[k].color)); $("detailTitle").textContent=CATS[k].t+" rota";
-  const f=r._fuel, rows=[
+  $("detail").hidden=false; $("detail").style.setProperty("--c",css(CATS[k].color));
+  $("startDrive").hidden=false; $("startDrive").style.setProperty("--c",css(CATS[k].color)); $("startSub").textContent=`${CATS[k].t} rota · ${dur(r.duration)} · ${km(r.distance)}${r._toll.total>=1?" · "+tl(r._toll.total):""}`; $("detailTitle").textContent=CATS[k].t+" rota";
+  const rows=[
     ["Süre",dur(r.duration)],["Mesafe",km(r.distance)],["Ücretli yol",km(r._toll.tollM)],
     ...r._toll.items.map(([n,c])=>["  "+n,tl(c)]),
-    ["Yol ücreti toplam",tl(r._toll.total)],
-    ["Tahmini yakıt",`${nf1.format(f.litres)} L (${nf1.format(f.per100)} L/100 km)`],["Yakıt maliyeti",tl(r._fuelTL)],
-    ["Toplam tırmanış",f.flat?"veri yok":nf0.format(f.climbUp)+" m"],["Geri kazanılan enerji",nf1.format(f.regenKWh)+" kWh"],
-    ["Tahmini yavaşlama/duruş",nf0.format(f.stops)],["Toplam maliyet",tl(r._toll.total+r._fuelTL)]];
+    ["Yol ücreti toplam",tl(r._toll.total)]];
   $("breakdown").innerHTML=rows.map(([a,b])=>`<span class="k">${esc(a)}</span><span>${esc(b)}</span>`).join("");
   const steps=r.legs.flatMap(l=>l.steps);
   $("steps").innerHTML=steps.map((s,i)=>`<li data-i="${i}"><span class="ar">${arrow(s)}</span><span>${esc(instr(s))}${s._toll?'<span class="toll-tag">ÜCRETLİ</span>':""}</span><span class="d">${s.distance>0?km(s.distance):""}</span></li>`).join("");
@@ -896,7 +826,7 @@ async function offRoute(here){
   say("re"+n.lastReroute,"Rota yeniden hesaplanıyor.");
   try{
     const a={lat:here[1],lon:here[0],name:"Konumum",detail:""}; const rs=await candidates(a,state.b);
-    for(const r of rs){ r._elev=null; } state.routes=rs; state.a=a; compute(); drawMarkers();
+    state.routes=rs; state.a=a; compute(); drawMarkers();
     nav=prepNav(state.best[state.sel]); nav.lastReroute=Date.now(); $("drive").classList.remove("off");
   }catch(e){ $("dT").textContent="Yeni rota alınamadı, tekrar denenecek"; }
   finally{ rerouting=false; }
@@ -908,10 +838,10 @@ $("startDrive").addEventListener("click",()=>{
   const r=state.best[state.sel]; if(!r) return;
   nav=prepNav(r); driving=true; follow=true; document.body.classList.add("navmode");
   $("drive").hidden=false; $("navbar").hidden=false; $("centerBtn").hidden=true;
-  $("dAr").textContent="◎"; $("dD").textContent=""; $("dT").textContent="Konum bekleniyor…"; $("dM").textContent="Konum izni isteyebilir";
+  $("dAr").textContent="◎"; $("dD").textContent=""; $("dT").textContent="Yolculuk başlıyor, konum bekleniyor…"; $("dM").textContent="Konum izni isteyebilir";
   setTimeout(()=>{ map.invalidateSize(); if(lastFix) map.setView([lastFix.here[1],lastFix.here[0]],17); },60);
   keepAwake(); startWatch(); if(lastFix) navUpdate(lastFix.here,lastFix.spd||0);
-  if(voiceOn && "speechSynthesis" in window){ try{ speechSynthesis.getVoices(); const u=new SpeechSynthesisUtterance("Navigasyon başladı."); u.lang="tr-TR"; speechSynthesis.speak(u); }catch(e){} }
+  if(voiceOn && "speechSynthesis" in window){ try{ speechSynthesis.getVoices(); const u=new SpeechSynthesisUtterance("Yolculuk başladı."); u.lang="tr-TR"; speechSynthesis.speak(u); }catch(e){} }
 });
 $("stopDrive").addEventListener("click",()=>{
   driving=false; nav=null; document.body.classList.remove("navmode"); $("drive").hidden=true; $("navbar").hidden=true;
@@ -926,9 +856,18 @@ function drawMarkers(){
   markers.push(mk(state.a,"Başlangıç",css("--sign")), mk(state.b,"Varış",css("--warn")));
 }
 
+/* ============ Görünüm: otomatik / aydınlık / karanlık ============ */
+const THEMES=[["auto","Otomatik"],["light","Aydınlık"],["dark","Karanlık"]];
+let theme="auto"; try{ theme=localStorage.getItem("ymknav.theme")||"auto"; }catch(e){}
+function applyTheme(){ if(theme==="auto") document.documentElement.removeAttribute("data-theme"); else document.documentElement.setAttribute("data-theme",theme);
+  $("themeBtn").textContent=THEMES.find(t=>t[0]===theme)[1]; if(state.routes.length) select(state.sel); }
+$("themeBtn").addEventListener("click",()=>{ const i=THEMES.findIndex(t=>t[0]===theme); theme=THEMES[(i+1)%3][0]; try{ localStorage.setItem("ymknav.theme",theme); }catch(e){} applyTheme(); });
+matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change",()=>{ if(theme==="auto"&&state.routes.length) select(state.sel); });
+applyTheme();
+
 /* ============ Ayarlar penceresi ============ */
 const bset=$("bridgeSet"); BRIDGES.forEach(b=>{ bset.insertAdjacentHTML("beforeend",`<label for="s_b_${b.id}">${esc(b.name)}</label><input id="s_b_${b.id}" type="number" step="1" min="0">`); });
-const F=["ferry","fuelPrice","cruise","loadKg","ac","kgm","o5","o7","o21","o6","other"];
+const F=["ferry","kgm","o5","o7","o21","o6","other"];
 function fill(v){ $("s_gKey").value=v.gKey||""; F.forEach(k=>$("s_"+k).value=v[k]); BRIDGES.forEach(b=>$("s_b_"+b.id).value=v.bridges[b.id]); }
 $("openSettings").addEventListener("click",()=>{ fill(S); $("settings").showModal(); });
 $("testKey").addEventListener("click",async()=>{
@@ -944,7 +883,7 @@ $("resetSettings").addEventListener("click",()=>fill({...DEFAULTS,gKey:S.gKey}))
 $("settings").addEventListener("close",()=>{
   if($("settings").returnValue!=="ok") return;
   S.gKey=$("s_gKey").value.trim(); F.forEach(k=>{ const v=parseFloat($("s_"+k).value); if(!isNaN(v)) S[k]=v; }); BRIDGES.forEach(b=>{ const v=parseFloat($("s_b_"+b.id).value); if(!isNaN(v)) S.bridges[b.id]=v; });
-  S.ac=Math.round(S.ac); save(); if(state.routes.length) compute();
+  save(); if(state.routes.length) compute();
 });
 
 /* ============ Açılış: izin verilmişse konumla başla, yoksa örnek rota ============ */
