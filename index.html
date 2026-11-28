@@ -486,7 +486,7 @@ async function valhallaCandidates(a,b){
   const reqs=[[{alternates:2},"Önerilen"],[{costing_options:{auto:{use_tolls:0}},exclude_locations:avoid},"Ücretsiz yollar"],[{costing_options:{auto:{shortest:true}}},"En kısa yol"],[{costing_options:{auto:{use_highways:0,use_tolls:0,use_ferry:0}},exclude_locations:avoid},"Otoyolsuz, feribotsuz"]];
   const all=[]; let first=null;
   for(let i=0;i<reqs.length;i++){ // sunucuyu yormamak için sırayla
-    status(`Rotalar hesaplanıyor (${i+1}/${reqs.length})…`);
+    if(!driving) status(`Rotalar hesaplanıyor (${i+1}/${reqs.length})…`);
     try{ const r=await fetch(VAL+encodeURIComponent(JSON.stringify({...base,...reqs[i][0]}))); const j=await r.json();
       if(!r.ok||!j.trip) throw new Error(j.error||("HTTP "+r.status));
       all.push(fromValhalla(j.trip,reqs[i][1])); for(const alt of (j.alternates||[])) all.push(fromValhalla(alt.trip,reqs[i][1]+" (alternatif)"));
@@ -784,7 +784,7 @@ function prepNav(route){
   if(!cumT[cumT.length-1]) for(let i=1;i<c.length;i++) cumT[i]=route.duration*cum[i]/(cum[c.length-1]||1);
   const steps=route.legs.flatMap(l=>l.steps); let j=0;
   const sIdx=steps.map(st=>{ const L0=st.maneuver.location; let bi=j,bd=Infinity; for(let i=j;i<Math.min(c.length,j+4000);i++){ const d=hav(c[i],L0); if(d<bd){bd=d;bi=i;} if(bd<2) break; } j=bi; return cum[bi]; });
-  return {route,c,cum,cumT,steps,sIdx,idx:0,said:{},off:0,lastReroute:0};
+  return {route,c,cum,cumT,steps,sIdx,idx:0,said:{},off:0,lastReroute:Date.now()};
 }
 function project(n,here){
   const c=n.c, kx=Math.cos(here[1]*Math.PI/180)*111320, ky=110540; let best={d:Infinity};
@@ -803,8 +803,9 @@ function navUpdate(here,spd){
   $("nSpd").textContent=nf0.format(Math.round(spd*3.6));
   // rotadan çıkma: doğruluğa göre eşik, art arda 3 ölçüm
   const lim=Math.max(50,Math.min(120,(lastFix?.acc||20)*1.5));
-  if(pr.d>lim){ n.off++; if(n.off>=3) return offRoute(here); } else { n.off=0; $("drive").classList.remove("off"); }
+  if(pr.d>lim){ n.off++; if(n.off>=3) backgroundReroute(here,true); } else n.off=0;
   const total=n.cum[n.cum.length-1], rem=Math.max(0,total-pr.along), remT=Math.max(0,n.cumT[n.cumT.length-1]-pr.tAlong);
+  if(rem>1500) backgroundReroute(here,false);
   $("nRem").textContent=km(rem); const eta=new Date(Date.now()+remT*1000); $("nEta").textContent=eta.toLocaleTimeString("tr-TR",{hour:"2-digit",minute:"2-digit"});
   let k=n.sIdx.findIndex((x,i)=>i>0 && x>pr.along+8); if(k<0) k=n.steps.length-1;
   const st=n.steps[k], dist=Math.max(0,n.sIdx[k]-pr.along);
@@ -820,15 +821,21 @@ function say(key,text){
   if(!voiceOn||!nav||nav.said[key]||!("speechSynthesis" in window)) return; nav.said[key]=1;
   try{ const u=new SpeechSynthesisUtterance(text.replace(/\bO-(\d+)/g,"O $1")); u.lang="tr-TR"; const v=speechSynthesis.getVoices().find(v=>v.lang&&v.lang.toLowerCase().startsWith("tr")); if(v) u.voice=v; u.rate=1; speechSynthesis.cancel(); speechSynthesis.speak(u); }catch(e){}
 }
-async function offRoute(here){
-  const n=nav; if(rerouting||Date.now()-n.lastReroute<20000) return;
-  rerouting=true; n.lastReroute=Date.now(); $("drive").classList.add("off"); $("dAr").textContent="↻"; $("dD").textContent=""; $("dT").textContent="Rota yeniden hesaplanıyor…"; $("dM").textContent="";
-  say("re"+n.lastReroute,"Rota yeniden hesaplanıyor.");
+// Arka planda sessiz yeniden rota: rotadan çıkınca hemen (en az 8 sn arayla), yolculuk boyunca da 2 dakikada bir
+// (trafik ve daha iyi seçenekler için). Ekranda bildirim göstermez; yeni rota hazır olunca sessizce değiştirilir.
+async function backgroundReroute(here,force){
+  const n=nav; if(!n||rerouting) return;
+  if(Date.now()-n.lastReroute<(force?8000:120000)) return;
+  rerouting=true; n.lastReroute=Date.now();
   try{
     const a={lat:here[1],lon:here[0],name:"Konumum",detail:""}; const rs=await candidates(a,state.b);
+    if(!driving||nav!==n) return;
     state.routes=rs; state.a=a; compute(); drawMarkers();
-    nav=prepNav(state.best[state.sel]); nav.lastReroute=Date.now(); $("drive").classList.remove("off");
-  }catch(e){ $("dT").textContent="Yeni rota alınamadı, tekrar denenecek"; }
+    const said=n.said; nav=prepNav(state.best[state.sel]); nav.lastReroute=Date.now();
+    // aynı talimatı tekrar seslendirme
+    for(const [k,v] of Object.entries(said)) if(k==="arrive") nav.said[k]=v;
+    if(lastFix) navUpdate(lastFix.here,lastFix.spd||0);
+  }catch(e){ console.warn("Arka plan rota:",e); }
   finally{ rerouting=false; }
 }
 async function keepAwake(){ try{ if("wakeLock" in navigator && document.visibilityState==="visible") wakeLock=await navigator.wakeLock.request("screen"); }catch(e){} }
