@@ -49,6 +49,25 @@ form.search{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:cent
 .field .gps svg{width:14px;height:14px}
 .field .gps.busy{opacity:.6;cursor:wait}
 .field input#from{padding-right:104px}
+.field input#to{padding-right:92px}
+.saved{display:flex;flex-wrap:wrap;gap:6px;margin-top:-4px}
+.chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);background:var(--field);color:var(--fg);border-radius:999px;padding:6px 11px;font:500 13px var(--body);cursor:pointer;max-width:100%}
+.chip svg{width:14px;height:14px;flex:none;color:var(--sign)}
+.chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chip.empty{border-style:dashed;color:var(--muted);background:none}
+.chip.manage{background:none;color:var(--fast);border-color:transparent}
+.plist{display:flex;flex-direction:column;gap:10px}
+.prow{border:1px solid var(--line);border-radius:8px;padding:10px;display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center}
+.prow .lbl{font:700 15px var(--display);letter-spacing:.04em;display:flex;align-items:center;gap:6px}
+.prow .lbl svg{width:16px;height:16px;color:var(--sign)}
+.prow input{text-align:left!important}
+.prow .addr{grid-column:1/-1;position:relative}
+.prow .acts{grid-column:1/-1;display:flex;gap:6px;justify-content:space-between;align-items:center}
+.prow .acts small{color:var(--muted);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.prow .acts div{display:flex;gap:6px;flex:none}
+.mini{border:1px solid var(--line);background:var(--field);color:var(--fg);border-radius:6px;padding:5px 9px;font:500 12px var(--body);cursor:pointer}
+.mini.del{color:var(--warn)}
+.addrow{align-self:flex-start}
 .sugg{position:absolute;z-index:1000;left:0;right:0;top:100%;background:var(--panel);border:1px solid var(--line);border-radius:8px;margin-top:4px;box-shadow:0 8px 24px rgba(0,0,0,.15);overflow:hidden}
 .sugg button{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:8px 10px;color:var(--fg);cursor:pointer;font:13px var(--body)}
 .sugg button:hover,.sugg button.on{background:var(--field)}
@@ -125,11 +144,12 @@ dialog .row button.primary{background:var(--sign);border-color:var(--sign);color
     <form class="search" id="searchForm" autocomplete="off">
       <div class="fields">
         <div class="field"><label for="from">Nereden</label><input id="from" placeholder="Adres, ilçe veya yer adı"><button class="gps" type="button" id="gps" title="Bulunduğum yeri başlangıç yap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5" fill="currentColor"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4"/></svg>Konumum</button><div class="sugg" hidden></div></div>
-        <div class="field"><label for="to">Nereye</label><input id="to" placeholder="Adres, ilçe veya yer adı"><div class="sugg" hidden></div></div>
+        <div class="field"><label for="to">Nereye</label><input id="to" placeholder="Adres, ilçe veya yer adı"><button class="gps" type="button" id="saveTo" title="Bu adresi kaydet"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg>Kaydet</button><div class="sugg" hidden></div></div>
       </div>
       <button class="swap" type="button" id="swap" title="Yer değiştir" aria-label="Başlangıç ve varışı değiştir">⇅</button>
       <button class="go" id="go" type="submit">Rotaları bul</button>
     </form>
+    <div class="saved" id="saved" aria-label="Kayıtlı adresler"></div>
     <div class="status" id="status" role="status"></div>
 
     <div class="cards" id="cards">
@@ -149,6 +169,15 @@ dialog .row button.primary{background:var(--sign);border-color:var(--sign);color
   </section>
   <div class="mapwrap"><div id="map"></div><div class="drive" id="drive" hidden><div class="ar" id="dAr">↑</div><div><div class="t" id="dT"></div><div class="m" id="dM"></div></div><button type="button" id="stopDrive">Bitir</button></div></div>
 </div>
+
+<dialog id="placesDlg">
+  <form method="dialog" id="placesForm">
+    <h2>Kayıtlı adresler</h2>
+    <div class="plist" id="plist"></div>
+    <button type="button" class="mini addrow" id="addPlace">+ Yeni adres ekle</button>
+    <div class="row"><button value="cancel">Vazgeç</button><button class="primary" value="ok">Kaydet</button></div>
+  </form>
+</dialog>
 
 <dialog id="settings">
   <form method="dialog" id="settingsForm">
@@ -208,10 +237,10 @@ let markers=[], posMarker=null;
 
 /* ============ Yer arama ============ */
 const places = {from:null,to:null};
-function setupField(key){
-  const input=$(key), box=input.parentElement.querySelector(".sugg"); let timer=null, items=[], idx=-1, ctl=null;
+function attachSuggest(input,box,onPick,onEdit){
+  let timer=null, items=[], idx=-1, ctl=null;
   const close=()=>{box.hidden=true; idx=-1;};
-  input.addEventListener("input",()=>{ places[key]=null; clearTimeout(timer); const q=input.value.trim(); if(q.length<3){close();return;}
+  input.addEventListener("input",()=>{ onEdit&&onEdit(); clearTimeout(timer); const q=input.value.trim(); if(q.length<3){close();return;}
     timer=setTimeout(async()=>{ try{ ctl?.abort(); ctl=new AbortController(); items=await geocode(q,ctl.signal); render(); }catch(e){} },300); });
   input.addEventListener("keydown",e=>{ if(box.hidden) return;
     if(e.key==="ArrowDown"){idx=Math.min(items.length-1,idx+1);hl();e.preventDefault();}
@@ -223,7 +252,11 @@ function setupField(key){
   function render(){ box.innerHTML=""; if(!items.length){close();return;}
     items.forEach(it=>{ const b=document.createElement("button"); b.type="button"; b.innerHTML=`${esc(it.name)}<br><small>${esc(it.detail)}</small>`; b.addEventListener("mousedown",ev=>{ev.preventDefault();pick(it);}); box.appendChild(b); });
     box.hidden=false; }
-  function pick(it){ places[key]=it; input.value=it.name+(it.detail?", "+it.detail.split(",")[0]:""); close(); }
+  function pick(it){ input.value=placeText(it); close(); onPick(it); }
+}
+const placeText=it=>it.name+(it.detail?", "+it.detail.split(",")[0]:"");
+function setupField(key){
+  const input=$(key); attachSuggest(input,input.parentElement.querySelector(".sugg"),it=>{places[key]=it;},()=>{places[key]=null;});
 }
 async function geocode(q,signal){
   // Photon (OSM tabanlı, otomatik tamamlama). Türkiye'ye öncelik verilir.
@@ -264,6 +297,74 @@ async function reverseGeocode(lat,lon){
   return [p.street?(p.street+(p.housenumber?" "+p.housenumber:"")):p.name, p.district||p.locality, p.city||p.county].filter(Boolean).filter((v,i,a)=>a.indexOf(v)===i).slice(0,2).join(", ");
 }
 $("gps").addEventListener("click",()=>locate(false));
+
+/* ============ Kayıtlı adresler (Ev, İş, diğer) ============ */
+const ICON={home:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg>',
+  work:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V4h6v3M3 13h18"/></svg>',
+  other:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 21s-7-6.2-7-12a7 7 0 0114 0c0 5.8-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/></svg>'};
+let SAVED=loadSaved();
+function loadSaved(){ let v=null; try{ v=JSON.parse(localStorage.getItem("ymknav.saved")||"null"); }catch(e){}
+  if(!Array.isArray(v)) v=[];
+  for(const [kind,label] of [["home","Ev"],["work","İş"]]) if(!v.some(x=>x.kind===kind)) v.push({id:kind,kind,label,place:null});
+  return v.sort((a,b)=>({home:0,work:1}[a.kind]??2)-({home:0,work:1}[b.kind]??2)); }
+function storeSaved(){ try{ localStorage.setItem("ymknav.saved",JSON.stringify(SAVED)); }catch(e){ status("Adresler bu tarayıcıda kaydedilemedi (gizli sekme olabilir).",true); } }
+function renderSaved(){
+  const box=$("saved"); box.innerHTML="";
+  for(const it of SAVED){ if(it.kind==="other"&&!it.place) continue;
+    const b=document.createElement("button"); b.type="button"; b.className="chip"+(it.place?"":" empty");
+    b.innerHTML=ICON[it.kind]+`<span>${esc(it.place? it.label : it.label+" ekle")}</span>`;
+    b.title=it.place? placeText(it.place) : `${it.label} adresini kaydet`;
+    b.addEventListener("click",async()=>{ if(!it.place) return openPlaces(it.id);
+      if(!places.from && !$("from").value.trim()) await locate(false);
+      places.to=it.place; $("to").value=it.label+" · "+placeText(it.place); run(); });
+    box.appendChild(b); }
+  const m=document.createElement("button"); m.type="button"; m.className="chip manage"; m.textContent="Düzenle"; m.addEventListener("click",()=>openPlaces()); box.appendChild(m);
+}
+let draft=[];
+function openPlaces(focusId,prefill){
+  draft=SAVED.map(x=>({...x,place:x.place?{...x.place}:null}));
+  if(prefill){ draft.push({id:"p"+Date.now(),kind:"other",label:"",place:prefill}); focusId=draft[draft.length-1].id; }
+  renderDraft(); $("placesDlg").showModal();
+  if(focusId){ const row=$("plist").querySelector(`[data-id="${focusId}"]`); row?.querySelector(row.dataset.kind==="other"?".nm":".ad")?.focus(); }
+}
+function renderDraft(){
+  const list=$("plist"); list.innerHTML="";
+  draft.forEach(it=>{
+    const row=document.createElement("div"); row.className="prow"; row.dataset.id=it.id; row.dataset.kind=it.kind;
+    const fixed=it.kind!=="other";
+    row.innerHTML=`<div class="lbl">${ICON[it.kind]}${fixed?esc(it.label):`<input class="nm" id="nm_${it.id}" placeholder="Ad (ör. Annemler, Spor salonu)" value="${esc(it.label)}" aria-label="Adres adı">`}</div>
+      <span></span>
+      <div class="addr"><input class="ad" id="ad_${it.id}" placeholder="Adres ara…" value="${esc(it.place?placeText(it.place):"")}" aria-label="${esc(it.label||"Adres")} adresi"><div class="sugg" hidden></div></div>
+      <div class="acts"><small>${it.place?"Kayıtlı":"Henüz adres yok"}</small><div>
+        <button type="button" class="mini here">Şu anki konumum</button>
+        <button type="button" class="mini del">${fixed?"Temizle":"Sil"}</button></div></div>`;
+    const ad=row.querySelector(".ad"), note=row.querySelector("small");
+    attachSuggest(ad,row.querySelector(".sugg"),p=>{ it.place=p; note.textContent="Kayıtlı"; },()=>{ it.place=null; note.textContent="Listeden bir adres seçin"; });
+    row.querySelector(".nm")?.addEventListener("input",e=>{ it.label=e.target.value; });
+    row.querySelector(".here").addEventListener("click",()=>{
+      if(!navigator.geolocation){ note.textContent="Konum servisi yok"; return; }
+      note.textContent="Konum alınıyor…";
+      navigator.geolocation.getCurrentPosition(async p=>{ const lat=p.coords.latitude, lon=p.coords.longitude; let n=""; try{ n=await reverseGeocode(lat,lon); }catch(e){}
+        it.place={lat,lon,name:n||"Kayıtlı konum",detail:""}; ad.value=placeText(it.place); note.textContent="Kayıtlı"; },
+        ()=>{ note.textContent="Konum alınamadı (izin verin)"; },{enableHighAccuracy:true,timeout:12000});
+    });
+    row.querySelector(".del").addEventListener("click",()=>{ if(fixed){ it.place=null; ad.value=""; note.textContent="Henüz adres yok"; } else { draft=draft.filter(x=>x!==it); row.remove(); } });
+    list.appendChild(row);
+  });
+}
+$("addPlace").addEventListener("click",()=>{ draft.push({id:"p"+Date.now(),kind:"other",label:"",place:null}); renderDraft(); $("plist").lastElementChild.querySelector(".nm").focus(); });
+$("placesDlg").addEventListener("close",()=>{
+  if($("placesDlg").returnValue!=="ok") return;
+  SAVED=draft.filter(x=>x.kind!=="other"||x.place).map(x=>x.kind==="other"&&!x.label.trim()? {...x,label:x.place.name}:{...x,label:x.label.trim()||x.label});
+  storeSaved(); renderSaved();
+});
+$("saveTo").addEventListener("click",async()=>{
+  let p=places.to;
+  if(!p && $("to").value.trim()){ try{ p=(await geocode($("to").value.trim()))[0]; }catch(e){} }
+  openPlaces(null,p||null);
+  if(!p){ draft.push({id:"p"+Date.now(),kind:"other",label:"",place:null}); renderDraft(); $("plist").lastElementChild.querySelector(".nm").focus(); }
+});
+renderSaved();
 
 /* ============ Rota adayları ============ */
 const OSRM="https://router.project-osrm.org/route/v1/driving/";
