@@ -11,6 +11,10 @@ Ana ekranda dört başlıkta rota gösteren navigasyon uygulaması:
 
 GitHub Pages ile yayınlanır: `https://fyumak.github.io/YMKNav/`. Telefonda tarayıcının "Ana ekrana ekle" seçeneğiyle uygulama gibi kurulabilir.
 
+## Google servisleri (isteğe bağlı)
+
+Ayarlar'a bir Google Maps Platform API anahtarı girilirse adres önerileri **Places API (New)**, rotalar ve canlı trafikli süreler **Routes API** ile alınır. Anahtar yalnızca kullanıcının cihazında (localStorage) saklanır, depoya girmez. Anahtarı Google Cloud'da `https://fyumak.github.io/*` adresiyle ve bu iki API ile (artı Maps JavaScript API) sınırlayın. Google ücretli yol parçalarını adım adım vermediği için yol ücreti, OSRM'nin ücretli yol verisiyle eşleştirilerek 2026 tarifesinden hesaplanır.
+
 ## Veri kaynakları
 
 - Rota: [OSRM](https://project-osrm.org/) genel sunucusu (OpenStreetMap verisi)

@@ -108,6 +108,8 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--panel);c
 dialog::backdrop{background:rgba(0,0,0,.45)}
 dialog form{padding:16px;display:flex;flex-direction:column;gap:14px}
 dialog h2{margin:0;font:700 22px var(--display);letter-spacing:.04em;text-transform:uppercase}
+dialog .gset{grid-template-columns:1fr}
+dialog .gset input{text-align:left;font-family:ui-monospace,monospace}
 dialog fieldset{border:1px solid var(--line);border-radius:8px;padding:10px 12px;display:grid;grid-template-columns:1fr 110px;gap:8px 10px;align-items:center;margin:0}
 dialog legend{font:700 13px var(--display);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding:0 4px}
 dialog label{font-size:13px}
@@ -196,6 +198,10 @@ dialog .row button.primary{background:var(--sign);border-color:var(--sign);color
       <label for="s_o6">Malkara–Çanakkale (O-6)</label><input id="s_o6" type="number" step="0.01" min="0">
       <label for="s_other">Diğer ücretli yollar</label><input id="s_other" type="number" step="0.01" min="0">
     </fieldset>
+    <fieldset class="gset"><legend>Google (isteğe bağlı)</legend>
+      <label for="s_gKey">Google API anahtarı</label><input id="s_gKey" type="text" autocomplete="off" spellcheck="false" placeholder="AIza…">
+      <p class="note" style="grid-column:1/-1;margin:0">Girilirse adres önerileri Google Places'tan, rotalar ve süreler Google'ın canlı trafik verisinden gelir. Anahtar yalnızca bu cihazda saklanır. Boş bırakılırsa ücretsiz servisler kullanılır.</p>
+    </fieldset>
     <fieldset id="bridgeSet"><legend>Köprü ve tünel (₺/geçiş)</legend></fieldset>
     <div class="row"><button type="button" id="resetSettings">Varsayılanlar</button><button value="cancel">Vazgeç</button><button class="primary" value="ok" id="saveSettings">Kaydet ve yeniden hesapla</button></div>
   </form>
@@ -213,7 +219,7 @@ const BRIDGES = [
   {id:"fsm", name:"Fatih Sultan Mehmet Köprüsü", lat:41.0911, lon:29.0613, r:450, fee:59, keys:["fatih sultan mehmet"]},
   {id:"avrasya", name:"Avrasya Tüneli", lat:41.0003, lon:28.9975, r:600, fee:370, keys:["avrasya"]}
 ];
-const DEFAULTS = {fuelPrice:60, cruise:120, loadKg:80, ac:1, kgm:0.87, o5:3.75, o7:2.2, o21:2.25, o6:2.5, other:1.5,
+const DEFAULTS = {gKey:"", fuelPrice:60, cruise:120, loadKg:80, ac:1, kgm:0.87, o5:3.75, o7:2.2, o21:2.25, o6:2.5, other:1.5,
   bridges:Object.fromEntries(BRIDGES.map(b=>[b.id,b.fee]))};
 let S = load();
 function load(){ try{ const v=JSON.parse(localStorage.getItem("rota4.settings")||"null"); if(v) return {...DEFAULTS,...v,bridges:{...DEFAULTS.bridges,...(v.bridges||{})}}; }catch(e){} return structuredClone(DEFAULTS); }
@@ -252,13 +258,14 @@ function attachSuggest(input,box,onPick,onEdit){
   function render(){ box.innerHTML=""; if(!items.length){close();return;}
     items.forEach(it=>{ const b=document.createElement("button"); b.type="button"; b.innerHTML=`${esc(it.name)}<br><small>${esc(it.detail)}</small>`; b.addEventListener("mousedown",ev=>{ev.preventDefault();pick(it);}); box.appendChild(b); });
     box.hidden=false; }
-  function pick(it){ input.value=placeText(it); close(); onPick(it); }
+  async function pick(it){ input.value=placeText(it); close(); if(it.lat==null){ try{ await googlePlace(it); }catch(e){ googleWarn(e); return; } } onPick(it); }
 }
 const placeText=it=>it.name+(it.detail?", "+it.detail.split(",")[0]:"");
 function setupField(key){
   const input=$(key); attachSuggest(input,input.parentElement.querySelector(".sugg"),it=>{places[key]=it;},()=>{places[key]=null;});
 }
 async function geocode(q,signal){
+  if(S.gKey){ try{ const g=await googleAutocomplete(q,signal); if(g.length) return g; }catch(e){ if(e.name==="AbortError") throw e; googleWarn(e); } }
   // Photon (OSM tabanlı, otomatik tamamlama). Türkiye'ye öncelik verilir.
   try{
     const r=await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=6&lang=default&lat=39.5&lon=32.8&bbox=25.5,35.7,45,42.2`,{signal});
@@ -373,6 +380,14 @@ async function osrm(a,b,extra){
   const r=await fetch(url); const j=await r.json(); if(j.code!=="Ok") throw new Error(j.message||j.code); return j.routes;
 }
 async function candidates(a,b){
+  if(!S.gKey) return osrmCandidates(a,b);
+  const [g,o]=await Promise.allSettled([googleCandidates(a,b), osrmCandidates(a,b)]);
+  if(o.status==="fulfilled") buildTollGrid(o.value);
+  if(g.status==="fulfilled" && g.value.length) return g.value;
+  if(g.status==="rejected") googleWarn(g.reason);
+  if(o.status==="fulfilled") return o.value; throw o.reason;
+}
+async function osrmCandidates(a,b){
   const reqs=[["alternatives=3","Önerilen"],["alternatives=2&exclude=toll","Ücretsiz yollar"],["alternatives=1&exclude=motorway","Otoyolsuz"],["exclude=ferry","Feribotsuz"]];
   const res=await Promise.allSettled(reqs.map(([q])=>osrm(a,b,q)));
   const all=[]; res.forEach((r,i)=>{ if(r.status==="fulfilled") r.value.forEach(rt=>{rt._src=reqs[i][1]; all.push(rt);}); });
@@ -380,6 +395,91 @@ async function candidates(a,b){
   // aynı rotaları ayıkla
   const out=[]; for(const r of all){ if(!out.some(o=>Math.abs(o.distance-r.distance)<Math.max(150,r.distance*0.003) && Math.abs(o.duration-r.duration)<Math.max(45,r.duration*0.004))) out.push(r); }
   return out;
+}
+
+/* ============ Google (Places API New + Routes API) ============ */
+let gSession=null, gWarned=false;
+function googleWarn(e){ console.warn("Google:",e); if(gWarned) return; gWarned=true;
+  setTimeout(()=>status("Google servisine ulaşılamadı ("+(e.message||e)+"). Ücretsiz servisler kullanıldı. Anahtarı ve açtığınız servisleri kontrol edin.",true),50); }
+async function gfetch(url,body,mask,signal){
+  const r=await fetch(url,{method:body?"POST":"GET",signal,headers:{"Content-Type":"application/json","X-Goog-Api-Key":S.gKey,...(mask?{"X-Goog-FieldMask":mask}:{})},body:body?JSON.stringify(body):undefined});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error(j.error?.status==="PERMISSION_DENIED"? "anahtar bu servis veya bu site için yetkili değil" : (j.error?.message||("HTTP "+r.status)));
+  return j;
+}
+async function googleAutocomplete(q,signal){
+  gSession=gSession||(crypto.randomUUID?crypto.randomUUID():String(Math.random()).slice(2));
+  const c=places.from||{lat:39.5,lon:32.8};
+  const j=await gfetch("https://places.googleapis.com/v1/places:autocomplete",{input:q,languageCode:"tr",includedRegionCodes:["tr"],sessionToken:gSession,
+    locationBias:{circle:{center:{latitude:c.lat,longitude:c.lon},radius:50000}}},null,signal);
+  return (j.suggestions||[]).filter(x=>x.placePrediction).slice(0,6).map(x=>{const p=x.placePrediction; return {placeId:p.placeId,lat:null,lon:null,name:p.structuredFormat?.mainText?.text||p.text?.text||q,detail:p.structuredFormat?.secondaryText?.text||""};});
+}
+async function googlePlace(it){
+  const j=await gfetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(it.placeId)}?languageCode=tr${gSession?"&sessionToken="+gSession:""}`,null,"location");
+  gSession=null; it.lat=j.location.latitude; it.lon=j.location.longitude; return it;
+}
+function decodePoly(str){ let i=0,lat=0,lng=0; const out=[];
+  while(i<str.length){ for(const k of [0,1]){ let b,sh=0,res=0; do{ b=str.charCodeAt(i++)-63; res|=(b&31)<<sh; sh+=5; }while(b>=32); const d=(res&1)?~(res>>1):(res>>1); if(k===0) lat+=d; else lng+=d; } out.push([lng/1e5,lat/1e5]); }
+  return out; }
+const GMAN={DEPART:["depart"],STRAIGHT:["continue","straight"],TURN_LEFT:["turn","left"],TURN_RIGHT:["turn","right"],TURN_SLIGHT_LEFT:["turn","slight left"],TURN_SLIGHT_RIGHT:["turn","slight right"],
+  TURN_SHARP_LEFT:["turn","sharp left"],TURN_SHARP_RIGHT:["turn","sharp right"],UTURN_LEFT:["turn","uturn"],UTURN_RIGHT:["turn","uturn"],MERGE:["merge","straight"],
+  RAMP_LEFT:["off ramp","slight left"],RAMP_RIGHT:["off ramp","slight right"],FORK_LEFT:["fork","slight left"],FORK_RIGHT:["fork","slight right"],
+  ROUNDABOUT_LEFT:["roundabout","left"],ROUNDABOUT_RIGHT:["roundabout","right"],ROUNDABOUT_CLOCKWISE:["roundabout","right"],ROUNDABOUT_COUNTERCLOCKWISE:["roundabout","left"],
+  FERRY_BOAT:["continue","straight"],FERRY_TRAIN:["continue","straight"],NAME_CHANGE:["new name","straight"]};
+const secs=d=>parseFloat(String(d||"0").replace("s",""))||0;
+function fromGoogle(gr,src){
+  const coords=[], dist=[], durs=[], steps=[];
+  const gsteps=gr.legs.flatMap(l=>l.steps||[]);
+  const total=secs(gr.duration), staticSum=gsteps.reduce((a,s)=>a+secs(s.staticDuration),0)||1, k=total/staticSum; // trafik payını adımlara dağıt
+  gsteps.forEach((st,si)=>{
+    const pts=decodePoly(st.polyline?.encodedPolyline||""); if(pts.length<2) return;
+    const sd=st.distanceMeters||0, sdur=secs(st.staticDuration)*k;
+    const seg=[]; for(let i=1;i<pts.length;i++) seg.push(hav(pts[i-1],pts[i])); const segSum=seg.reduce((a,b)=>a+b,0)||1;
+    if(!coords.length) coords.push(pts[0]);
+    for(let i=1;i<pts.length;i++){ coords.push(pts[i]); dist.push(seg[i-1]); durs.push(sdur*seg[i-1]/segSum); }
+    const man=GMAN[st.navigationInstruction?.maneuver]||[si?"continue":"depart","straight"];
+    const v=sdur>0? sd/sdur : 10, nInt=v<16.7? Math.max(1,Math.round(sd/200)) : 1;
+    steps.push({distance:sd,duration:sdur,name:"",ref:"",_text:(st.navigationInstruction?.instructions||"").replace(/\n/g," · "),
+      maneuver:{type:si?man[0]:"depart",modifier:man[1],location:pts[0]},intersections:Array.from({length:nInt},()=>({}))});
+  });
+  const last=coords[coords.length-1]; steps.push({distance:0,duration:0,name:"",maneuver:{type:"arrive",location:last},intersections:[{}]});
+  const tp=gr.travelAdvisory?.tollInfo?.estimatedPrice?.find(p=>p.currencyCode==="TRY");
+  return {distance:gr.distanceMeters||dist.reduce((a,b)=>a+b,0), duration:total, geometry:{type:"LineString",coordinates:coords},
+    legs:[{steps,annotation:{distance:dist,duration:durs}}], _google:true, _src:src, _gToll:tp?(+tp.units||0)+(tp.nanos||0)/1e9:null, _gHasToll:!!gr.travelAdvisory?.tollInfo};
+}
+async function googleCandidates(a,b){
+  const mask="routes.duration,routes.staticDuration,routes.distanceMeters,routes.polyline.encodedPolyline,routes.legs.steps.distanceMeters,routes.legs.steps.staticDuration,routes.legs.steps.polyline.encodedPolyline,routes.legs.steps.navigationInstruction,routes.travelAdvisory.tollInfo";
+  const base={origin:{location:{latLng:{latitude:a.lat,longitude:a.lon}}},destination:{location:{latLng:{latitude:b.lat,longitude:b.lon}}},
+    travelMode:"DRIVE",routingPreference:"TRAFFIC_AWARE",languageCode:"tr",units:"METRIC",extraComputations:["TOLLS"]};
+  const reqs=[[{...base,computeAlternativeRoutes:true},"Google önerisi"],[{...base,routeModifiers:{avoidTolls:true}},"Ücretsiz yollar"],[{...base,routeModifiers:{avoidHighways:true}},"Otoyolsuz"]];
+  const res=await Promise.allSettled(reqs.map(([body])=>gfetch("https://routes.googleapis.com/directions/v2:computeRoutes",body,mask)));
+  const all=[]; res.forEach((r,i)=>{ if(r.status==="fulfilled") (r.value.routes||[]).forEach(gr=>{ try{ all.push(fromGoogle(gr,reqs[i][1])); }catch(e){ console.warn(e); } }); });
+  if(!all.length){ const e=res.find(r=>r.status==="rejected"); throw e? e.reason : new Error("Google rota bulamadı"); }
+  const out=[]; for(const r of all){ if(!out.some(o=>Math.abs(o.distance-r.distance)<Math.max(150,r.distance*0.003) && Math.abs(o.duration-r.duration)<Math.max(45,r.duration*0.004))) out.push(r); }
+  return out;
+}
+/* Google ücretli yol bilgisini adım adım vermez: OSRM'deki ücretli yol parçalarından ~300 m'lik bir ızgara kurup
+   Google rotasının hangi kısımlarının ücretli yoldan geçtiğini bununla buluruz. */
+let tollGrid=new Map();
+const cell=p=>Math.round(p[1]*720)+":"+Math.round(p[0]*560); // ~150 m
+function buildTollGrid(routes){ tollGrid=new Map();
+  for(const r of routes) for(const st of r.legs.flatMap(l=>l.steps)){
+    const ints=st.intersections||[]; if(!ints.some(i=>(i.classes||[]).includes("toll"))) continue;
+    const g=st.geometry?.coordinates || ints.map(i=>i.location);
+    for(let i=0;i<g.length;i++){ tollGrid.set(cell(g[i]),st.ref||""); if(i===0) continue;
+      const d=hav(g[i-1],g[i]), n=Math.floor(d/80); // aradaki boşlukları doldur
+      for(let k=1;k<n;k++) tollGrid.set(cell([g[i-1][0]+(g[i][0]-g[i-1][0])*k/n, g[i-1][1]+(g[i][1]-g[i-1][1])*k/n]),st.ref||""); }
+  }
+}
+function googleTolls(route){
+  const c=route.geometry.coordinates, ann=route.legs[0].annotation.distance; const byRoad=new Map(); let tollM=0;
+  if(!tollGrid.size) return {byRoad,tollM};
+  const look=key=>{ let r=tollGrid.get(key); if(r!==undefined) return r; const [a,b]=key.split(":").map(Number);
+    for(const da of [-1,0,1]) for(const db of [-1,0,1]){ r=tollGrid.get((a+da)+":"+(b+db)); if(r!==undefined) return r; } };
+  let run=[]; // 800 m'den kısa eşleşmeler (kavşak, paralel yol) sayılmaz
+  const flush=()=>{ const m=run.reduce((x,y)=>x+y[0],0); if(m>=800) for(const [d,ref] of run){ tollM+=d; const {rate,label}=refRate(ref); const cur=byRoad.get(label)||{m:0,rate}; cur.m+=d; byRoad.set(label,cur); } run=[]; };
+  for(let i=1;i<c.length;i++){ const ref=look(cell([(c[i-1][0]+c[i][0])/2,(c[i-1][1]+c[i][1])/2])); if(ref===undefined) flush(); else run.push([ann[i-1],ref]); }
+  flush(); return {byRoad,tollM};
 }
 
 /* ============ Yükseklik ============ */
@@ -406,8 +506,9 @@ function refRate(ref){
   return {rate:S.kgm,label:`O-${n} (KGM)`};
 }
 function tolls(route){
-  const steps=route.legs.flatMap(l=>l.steps); const byRoad=new Map(); let tollM=0; const crossed=new Map();
-  for(const s of steps){
+  const steps=route.legs.flatMap(l=>l.steps); let byRoad=new Map(); let tollM=0; const crossed=new Map();
+  if(route._google){ const g=googleTolls(route); byRoad=g.byRoad; tollM=g.tollM; }
+  else for(const s of steps){
     const ints=s.intersections||[]; const n=ints.length||1;
     const tolled=ints.filter(i=>(i.classes||[]).includes("toll")).length;
     const nm=((s.name||"")+" "+(s.ref||"")).toLowerCase();
@@ -424,6 +525,7 @@ function tolls(route){
   const items=[]; let total=0;
   for(const [label,v] of byRoad){ const cost=v.m/1000*v.rate; total+=cost; items.push([label+` · ${km(v.m)}`,cost]); }
   for(const {b} of crossed.values()){ const fee=S.bridges[b.id]??b.fee; total+=fee; items.push([b.name,fee]); }
+  if(route._google && route._gToll!=null && route._gToll>0) items.push(["Google'ın tahmini (bilgi için)",route._gToll]);
   return {total,tollM,items};
 }
 
@@ -451,7 +553,7 @@ function fuelModel(route, elev){
   let hPrev=hAt(0);
   for(let i=0;i<ann.length;i++){
     const [d,t]=ann[i]; if(!d) continue;
-    const vOsrm=t>0? d/t : 13; const v=Math.min(vOsrm/0.8, cruise); // OSRM hız sınırının ~%80'ini kullanır; seyir hızınızla sınırlı
+    const vOsrm=t>0? d/t : 13; const v=Math.min(route._google? vOsrm : vOsrm/0.8, cruise); // OSRM hız sınırının ~%80'ini kullanır; seyir hızınızla sınırlı
     const tt=d/Math.max(v,1); timeS+=tt;
     const h=hAt(cum[i+1]); const dh=h-hPrev; hPrev=h; if(dh>0) climbUp+=dh;
     const Fr=CAR.Crr*m*CAR.g, Fa=0.5*CAR.rho*CAR.CdA*v*v;
@@ -462,7 +564,7 @@ function fuelModel(route, elev){
   // dur-kalk: dönüşler, kavşak sonları, döner kavşaklar ve şehir içi ışıklar
   const steps=route.legs.flatMap(l=>l.steps); let stops=0;
   for(const s of steps){
-    const v=s.duration>0? Math.min(s.distance/s.duration/0.8,cruise) : 10; const typ=s.maneuver.type, mod=s.maneuver.modifier||"";
+    const v=s.duration>0? Math.min(s.distance/s.duration/(route._google?1:0.8),cruise) : 10; const typ=s.maneuver.type, mod=s.maneuver.modifier||"";
     let vmin=null;
     if(typ==="end of road") vmin=0;
     else if(typ==="roundabout"||typ==="rotary"||typ==="roundabout turn") vmin=5.5;
@@ -492,7 +594,7 @@ const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim
 $("searchForm").addEventListener("submit",async e=>{ e.preventDefault(); await run(); });
 async function resolvePlace(key){
   if(places[key]) return places[key]; const q=$(key).value.trim(); if(!q) return null;
-  const r=await geocode(q); if(!r.length) throw new Error(`"${q}" bulunamadı. Daha ayrıntılı yazmayı deneyin.`); places[key]=r[0]; return r[0];
+  const r=await geocode(q); if(!r.length) throw new Error(`"${q}" bulunamadı. Daha ayrıntılı yazmayı deneyin.`); if(r[0].lat==null) await googlePlace(r[0]); places[key]=r[0]; return r[0];
 }
 async function run(){
   const btn=$("go"); btn.disabled=true;
@@ -508,7 +610,7 @@ async function run(){
     state.routes=rs; state.a=a; state.b=b;
     compute(); drawMarkers();
     const flat=rs.some(r=>!r._elev);
-    status(`${rs.length} farklı rota karşılaştırıldı.${flat?" Yükseklik verisi alınamadı; yakıt düz yol varsayımıyla hesaplandı.":""}`);
+    status(`${rs.length} farklı rota karşılaştırıldı.${rs[0]._google?" Süreler Google canlı trafik verisinden.":""}${flat?" Yükseklik verisi alınamadı; yakıt düz yol varsayımıyla hesaplandı.":""}`);
   }catch(err){ console.error(err); const blocked=/failed to fetch|load failed|networkerror/i.test(String(err.message||err)); status(blocked? "Rota servislerine ulaşılamadı. Sayfa büyük olasılıkla internete erişimi engelleyen bir önizlemede açıldı (örneğin Claude uygulamasının dosya önizlemesi). Dosyayı indirip Chrome, Edge veya Safari ile açın." : "Rota alınamadı: "+(err.message||err)+". Tekrar deneyin.",true); }
   finally{ btn.disabled=false; }
 }
@@ -576,6 +678,7 @@ function renderDetail(k,r){
 const DIR={left:"sola",right:"sağa","slight left":"hafif sola","slight right":"hafif sağa","sharp left":"keskin sola","sharp right":"keskin sağa",straight:"düz",uturn:"geri"};
 function road(s){ const n=s.name, r=(s.ref||"").split(";")[0]; return n&&r? `${n} (${r})` : n||r||""; }
 function instr(s){
+  if(s._text) return s._text;
   const t=s.maneuver.type, m=s.maneuver.modifier, d=DIR[m]||"", rd=road(s), on=rd?` ${rd} yoluna`:"";
   switch(t){
     case "depart": return rd? `${rd} üzerinden yola çıkın` : "Yola çıkın";
@@ -625,12 +728,12 @@ function drawMarkers(){
 /* ============ Ayarlar penceresi ============ */
 const bset=$("bridgeSet"); BRIDGES.forEach(b=>{ bset.insertAdjacentHTML("beforeend",`<label for="s_b_${b.id}">${esc(b.name)}</label><input id="s_b_${b.id}" type="number" step="1" min="0">`); });
 const F=["fuelPrice","cruise","loadKg","ac","kgm","o5","o7","o21","o6","other"];
-function fill(v){ F.forEach(k=>$("s_"+k).value=v[k]); BRIDGES.forEach(b=>$("s_b_"+b.id).value=v.bridges[b.id]); }
+function fill(v){ $("s_gKey").value=v.gKey||""; F.forEach(k=>$("s_"+k).value=v[k]); BRIDGES.forEach(b=>$("s_b_"+b.id).value=v.bridges[b.id]); }
 $("openSettings").addEventListener("click",()=>{ fill(S); $("settings").showModal(); });
-$("resetSettings").addEventListener("click",()=>fill(DEFAULTS));
+$("resetSettings").addEventListener("click",()=>fill({...DEFAULTS,gKey:S.gKey}));
 $("settings").addEventListener("close",()=>{
   if($("settings").returnValue!=="ok") return;
-  F.forEach(k=>{ const v=parseFloat($("s_"+k).value); if(!isNaN(v)) S[k]=v; }); BRIDGES.forEach(b=>{ const v=parseFloat($("s_b_"+b.id).value); if(!isNaN(v)) S.bridges[b.id]=v; });
+  S.gKey=$("s_gKey").value.trim(); F.forEach(k=>{ const v=parseFloat($("s_"+k).value); if(!isNaN(v)) S[k]=v; }); BRIDGES.forEach(b=>{ const v=parseFloat($("s_b_"+b.id).value); if(!isNaN(v)) S.bridges[b.id]=v; });
   S.ac=Math.round(S.ac); save(); if(state.routes.length) compute();
 });
 
