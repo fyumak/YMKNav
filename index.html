@@ -203,6 +203,7 @@ dialog .row button.primary{background:var(--sign);border-color:var(--sign);color
     </fieldset>
     <fieldset class="gset"><legend>Google (isteğe bağlı)</legend>
       <label for="s_gKey">Google API anahtarı</label><input id="s_gKey" type="text" autocomplete="off" spellcheck="false" placeholder="AIza…">
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button type="button" class="mini" id="testKey">Anahtarı test et</button><span id="keyResult" class="note" style="margin:0"></span></div>
       <p class="note" style="grid-column:1/-1;margin:0">Girilirse adres önerileri Google Places'tan, rotalar ve süreler Google'ın canlı trafik verisinden gelir. Anahtar yalnızca bu cihazda saklanır. Boş bırakılırsa ücretsiz servisler kullanılır.</p>
     </fieldset>
     <fieldset id="bridgeSet"><legend>Köprü ve tünel (₺/geçiş)</legend></fieldset>
@@ -815,6 +816,15 @@ const bset=$("bridgeSet"); BRIDGES.forEach(b=>{ bset.insertAdjacentHTML("beforee
 const F=["ferry","fuelPrice","cruise","loadKg","ac","kgm","o5","o7","o21","o6","other"];
 function fill(v){ $("s_gKey").value=v.gKey||""; F.forEach(k=>$("s_"+k).value=v[k]); BRIDGES.forEach(b=>$("s_b_"+b.id).value=v.bridges[b.id]); }
 $("openSettings").addEventListener("click",()=>{ fill(S); $("settings").showModal(); });
+$("testKey").addEventListener("click",async()=>{
+  const out=$("keyResult"), key=$("s_gKey").value.trim();
+  if(!key){ out.textContent="Önce anahtarı yapıştırın."; return; }
+  out.textContent="Test ediliyor…"; const old=S.gKey; S.gKey=key; const res=[];
+  try{ const g=await googleAutocomplete("Kadıköy"); res.push(g.length? "Places: çalışıyor ✓" : "Places: sonuç yok"); }catch(e){ res.push("Places: HATA ("+(e.message||e)+")"); }
+  try{ const r=await gfetch("https://routes.googleapis.com/directions/v2:computeRoutes",{origin:{location:{latLng:{latitude:40.9906,longitude:29.0291}}},destination:{location:{latLng:{latitude:41.0250,longitude:29.0150}}},travelMode:"DRIVE",routingPreference:"TRAFFIC_AWARE"},"routes.duration");
+    res.push(r.routes?.length? "Routes: çalışıyor ✓" : "Routes: sonuç yok"); }catch(e){ res.push("Routes: HATA ("+(e.message||e)+")"); }
+  S.gKey=old; gSession=null; out.textContent=res.join(" · ");
+});
 $("resetSettings").addEventListener("click",()=>fill({...DEFAULTS,gKey:S.gKey}));
 $("settings").addEventListener("close",()=>{
   if($("settings").returnValue!=="ok") return;
