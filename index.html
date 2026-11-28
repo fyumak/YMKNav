@@ -218,10 +218,20 @@ const BRIDGES = [
   {id:"osmangazi", name:"Osmangazi Köprüsü", lat:40.7536, lon:29.5150, r:900, fee:1020, keys:["osmangazi"]},
   {id:"canakkale", name:"1915 Çanakkale Köprüsü", lat:40.3555, lon:26.6560, r:2200, fee:1020, keys:["1915","çanakkale köprüsü"]},
   {id:"yss", name:"Yavuz Sultan Selim Köprüsü", lat:41.2017, lon:29.1117, r:600, fee:95, keys:["yavuz sultan selim"]},
-  {id:"temmuz", name:"15 Temmuz Şehitler Köprüsü", lat:41.0454, lon:29.0344, r:450, fee:59, keys:["15 temmuz","boğaziçi köprüsü"]},
+  {id:"temmuz", name:"15 Temmuz Şehitler Köprüsü", lat:41.0453, lon:29.0347, r:300, fee:59, keys:["15 temmuz","boğaziçi köprüsü"]},
   {id:"fsm", name:"Fatih Sultan Mehmet Köprüsü", lat:41.0911, lon:29.0613, r:450, fee:59, keys:["fatih sultan mehmet"]},
-  {id:"avrasya", name:"Avrasya Tüneli", lat:41.0003, lon:28.9975, r:600, fee:370, keys:["avrasya"]}
+  {id:"avrasya", name:"Avrasya Tüneli", lat:41.0040, lon:28.9950, r:400, fee:370, keys:["avrasya"]}
 ];
+// Boğaz su hatları (boylam, enlem) ve üzerlerindeki ücretli geçişler
+const STRAITS=[
+  {ids:["avrasya","temmuz","fsm","yss"], box:[28.97,40.98,29.16,41.25],
+   line:[[28.985,40.985],[28.996,41.006],[29.010,41.025],[29.025,41.042],[29.040,41.055],[29.052,41.078],[29.060,41.100],[29.058,41.120],[29.072,41.150],[29.085,41.180],[29.105,41.205],[29.135,41.240]]},
+  {ids:["canakkale"], box:[26.10,39.98,26.95,40.52],
+   line:[[26.17,40.03],[26.33,40.11],[26.385,40.165],[26.45,40.22],[26.55,40.28],[26.63,40.35],[26.72,40.42],[26.85,40.48]]}
+];
+function segX(p1,p2,p3,p4){ const d=(p2[0]-p1[0])*(p4[1]-p3[1])-(p2[1]-p1[1])*(p4[0]-p3[0]); if(!d) return null;
+  const t=((p3[0]-p1[0])*(p4[1]-p3[1])-(p3[1]-p1[1])*(p4[0]-p3[0]))/d, u=((p3[0]-p1[0])*(p2[1]-p1[1])-(p3[1]-p1[1])*(p2[0]-p1[0]))/d;
+  return (t>=0&&t<=1&&u>=0&&u<=1)? [p1[0]+t*(p2[0]-p1[0]), p1[1]+t*(p2[1]-p1[1])] : null; }
 const DEFAULTS = {gKey:"", ferry:800, fuelPrice:60, cruise:120, loadKg:80, ac:1, kgm:0.87, o5:3.75, o7:2.2, o21:2.25, o6:2.5, other:1.5,
   bridges:Object.fromEntries(BRIDGES.map(b=>[b.id,b.fee]))};
 let S = load();
@@ -561,6 +571,7 @@ function refRate(ref){
   return {rate:S.kgm,label:`O-${n} (KGM)`};
 }
 // Ücretsiz otoyol/çevre yolları: O-1, O-2 (İstanbul), O-20 (Ankara çevre), O-30 (İzmir çevre)
+function freeRef(ref){ const m=(ref||"").toUpperCase().match(/O-?\s?(\d+)/); return !!m && [1,2,20,30].includes(+m[1]); }
 function refTolled(s){ const m=(s.ref||"").toUpperCase().match(/O-?\s?(\d+)/); if(!m) return false; const n=+m[1];
   if([1,2,20,30].includes(n)) return false; if(/çevre ?yolu/i.test(s.name||"") && ![5,7].includes(n)) return false; return true; }
 function tolls(route){
@@ -571,6 +582,7 @@ function tolls(route){
     const ints=s.intersections||[]; const n=ints.length||1;
     let tolled=ints.filter(i=>(i.classes||[]).includes("toll")).length;
     if(noInfo && refTolled(s)) tolled=n; // sunucu ücret bilgisi vermiyorsa: otoyol numarasından tahmin
+    if(tolled && (freeRef(s.ref) || BRIDGES.some(b=>b.keys.some(k=>(s.name||"").toLowerCase().includes(k))))) tolled=0; // ücretsiz çevre yolları; köprü/tünel sabit ücretle sayılır
     const nm=((s.name||"")+" "+(s.ref||"")).toLowerCase();
     // köprü / tünel: ad eşleşmesi
     for(const b of BRIDGES) if(b.keys.some(k=>nm.includes(k))) crossed.set(b.id,{b,step:s});
@@ -580,6 +592,17 @@ function tolls(route){
   } }
   // köprü / tünel: konum eşleşmesi
   const c=route.geometry.coordinates;
+  // Boğaz ve Çanakkale Boğazı: rota su hattını kestiği yerde en yakın köprü/tünel (feribot hariç)
+  const ferryPts=new Set(steps.filter(x=>x._ferry).flatMap(x=>(x.geometry?.coordinates||[]).map(p=>p.join(","))));
+  for(const W of STRAITS){
+    for(let i=1;i<c.length;i++){ const a=c[i-1], b2=c[i];
+      if(Math.max(a[0],b2[0])<W.box[0]||Math.min(a[0],b2[0])>W.box[2]||Math.max(a[1],b2[1])<W.box[1]||Math.min(a[1],b2[1])>W.box[3]) continue;
+      if(ferryPts.has(a.join(","))&&ferryPts.has(b2.join(","))) continue;
+      for(let k=1;k<W.line.length;k++){ const x=segX(a,b2,W.line[k-1],W.line[k]); if(!x) continue;
+        const best=W.ids.map(id=>BRIDGES.find(q=>q.id===id)).sort((p,q)=>hav(x,[p.lon,p.lat])-hav(x,[q.lon,q.lat]))[0];
+        if(!crossed.has(best.id)) crossed.set(best.id,{b:best,idx:i}); }
+    }
+  }
   for(const b of BRIDGES){ if(crossed.has(b.id)) continue; const p=[b.lon,b.lat];
     for(let i=0;i<c.length;i++){ if(Math.abs(c[i][1]-b.lat)>0.03||Math.abs(c[i][0]-b.lon)>0.04) continue; if(hav(c[i],p)<b.r){ crossed.set(b.id,{b,idx:i}); break; } } }
   const items=[]; let total=0;
