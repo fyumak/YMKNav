@@ -296,7 +296,12 @@ function locate(auto){
       try{ const n=await reverseGeocode(lat,lon); if(n && places.from && places.from.name==="Konumum" && places.from.lat===lat){ places.from.detail=n; $("from").value="Konumum · "+n; } }catch(e){}
     },e=>{
       btn.classList.remove("busy");
-      if(!auto) status(e.code===1? "Konum izni verilmedi. Tarayıcının adres çubuğundaki kilit simgesinden bu site için konum iznini açın." : "Konum alınamadı. GPS'in açık olduğundan emin olup tekrar deneyin.",true);
+      if(!auto){ const ua=navigator.userAgent, ios=/iPhone|iPad|iPod/.test(ua), andr=/Android/.test(ua), inapp=/FBAN|FBAV|Instagram|Line\/|wv\)|Claude/i.test(ua);
+        const hint= inapp? "Sayfa bir uygulamanın içindeki tarayıcıda açılmış; bu tür tarayıcılar konum vermez. Linki Safari veya Chrome'da açın."
+          : ios? "iPhone'da: Ayarlar → Gizlilik ve Güvenlik → Konum Servisleri açık olsun, aynı yerde Safari Web Siteleri → \"Uygulamayı Kullanırken\" seçili olsun. Sonra sayfayı yenileyin."
+          : andr? "Android'de: telefonun Konum'u açık olsun; Ayarlar → Uygulamalar → Chrome → İzinler → Konum → \"Uygulamayı kullanırken izin ver\" seçili olsun. Sonra sayfayı yenileyin."
+          : "Bilgisayarda: işletim sisteminin gizlilik ayarlarında tarayıcının konuma erişimi açık olsun (Mac: Sistem Ayarları → Gizlilik ve Güvenlik → Konum Servisleri; Windows: Ayarlar → Gizlilik → Konum). Sonra sayfayı yenileyin.";
+        status(e.code===1? "Konum alınamadı: izin engellendi. "+hint : e.code===3? "Konum zamanında alınamadı. Açık alanda tekrar deneyin." : "Konum alınamadı. "+hint,true); }
       res(false);
     },{enableHighAccuracy:true,timeout:12000,maximumAge:60000});
   });
